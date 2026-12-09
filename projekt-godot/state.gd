@@ -41,6 +41,12 @@ const AUTO_WAIT := [0,30,15,5,5,4,3]
 const AUTO_MAX_LEVEL := 6
 const RIVAL_NAMES := ["Solidny Fach","Remont Patrol","Metr i Młotek","Brygada Nova","Majster Projekt","Pion i Poziom","Kąt Prosty","Dom na Tip-Top"]
 const REFERRAL_WINDOW := 180.0
+# v0.21: dominacja w dzielnicy dopiero od 100 REP (wcześniej 50).
+const DOMINANCE := 100
+const RIVAL_CAP := 160
+const RIVAL_CAMPAIGN_CHANCE := 12
+const CAMPAIGN_SHOW := 96.0
+var rivals_grow := true
 const REFERRAL_RADIUS := 215.0
 const VAN_COST := 1800
 const VAN_UPGRADE := 2450
@@ -138,6 +144,8 @@ var rival_wins: Dictionary = {}
 var rival_losses: Dictionary = {}
 var campaign_waves: Dictionary = {}
 var campaign_level := 0
+var campaigns: Array = []
+var rival_growth_wave := -1
 var rival_wave := -1
 var auto_level := 0
 var auto_last_finish := -1.0
@@ -282,6 +290,7 @@ func capture_city_record() -> Dictionary:
 		"supplier":supplier,"wholesale":wholesale,
 		"district_points":district_points.duplicate(),"rival_wins":rival_wins.duplicate(),
 		"rival_losses":rival_losses.duplicate(),"campaign_waves":campaign_waves.duplicate(),
+		"campaigns":campaigns.duplicate(true),"rival_growth_wave":rival_growth_wave,
 		"last_material":last_material,"last_travel":last_travel,
 		"work":{"id":job,"quote":original_details.duplicate(true),"progress":progress.duplicate(),
 			"paid":material_paid,"travel":travel_paid,"legacy":legacy_active,"until":crew_until} if active else {}
@@ -510,6 +519,13 @@ func restore_rivals(record: Dictionary) -> void:
 	rival_losses = clean_scores(record.get("rival_losses",{}))
 	campaign_waves = clean_scores(record.get("campaign_waves",{}))
 	rival_wave = int(record.get("rival_wave",-1))
+	rival_growth_wave = int(record.get("rival_growth_wave",-1))
+	campaigns.clear()
+	var saved: Variant = record.get("campaigns",[])
+	if saved is Array:
+		for c in saved:
+			if c is Dictionary and c.has("z") and c.has("by") and c.has("target"):
+				campaigns.append({"z":int(c.z),"by":int(c.by),"target":int(c.target),"until":float(c.get("until",0.0)),"loss":int(c.get("loss",0))})
 
 func district_rep(z: int) -> int:
 	return int(district_points.get(str(z),0))
@@ -532,7 +548,7 @@ func rival_district_rep(z: int,id: int) -> int:
 	var key := rival_key(z,id)
 	var rng := wave_rng(0,21201+z*13+id*57)
 	var seed_points := rng.randi_range(4,12) + (2 if away() else 0)
-	var wins := mini(42,int(rival_wins.get(key,0)))
+	var wins := mini(RIVAL_CAP,int(rival_wins.get(key,0)))
 	var city_growth := mini(18,floori(sqrt(float(maxi(0,local_rep)))*.8))
 	var entry_head_start := mini(8,floori(float(reputation)/12.0)) if away() else 0
 	var lag := 2+z%2 if id == 0 else 6+z%2
@@ -585,10 +601,13 @@ func launch_campaign(z: int,id: int) -> int:
 	var wave := market_cycle()
 	campaign_waves[str(z)] = wave+1
 	var rng := wave_rng(wave,31220+z*19+id*49+campaign_level)
-	if rng.randi_range(1,100) > int(CAMPAIGN_ODDS[campaign_level]): return 0
+	if rng.randi_range(1,100) > int(CAMPAIGN_ODDS[campaign_level]):
+		add_campaign(z,-1,id,0)
+		return 0
 	var loss := mini(int(CAMPAIGN_IMPACT[campaign_level]),rival_district_rep(z,id))
 	var key := rival_key(z,id)
 	rival_losses[key] = int(rival_losses.get(key,0))+loss
+	add_campaign(z,-1,id,loss)
 	return loss
 
 
@@ -982,8 +1001,8 @@ func suggested_addresses(source: int) -> Array[int]:
 func referral_chance_for_rep(rep: int) -> int:
 	# Reputation replaces some public offers, never all. A local score of 8
 	# unlocks an occasional customer lead; 30 points gives a substantial share.
-	if rep >= 50: return 92
-	return mini(65,floori(maxi(0,rep-7)*1.5))
+	if rep >= DOMINANCE: return 92
+	return mini(65,floori(maxi(0,rep-7)*0.9))
 
 func activate_referral(id: int, from_label: String, after_job: bool) -> void:
 	var quote := details(id).duplicate(true)
@@ -1047,11 +1066,11 @@ func add_market_slot(t: int,options: Array[int],offset: int,rng: RandomNumberGen
 	if referral_id() >= 0: used.append(district_for_job(referral_id()))
 	for z in market_district_order(options,offset,used):
 		var player_rep := district_rep(z)
-		var dominant := maxi(player_rep,max_rival_district_rep(z)) >= 50
+		var dominant := maxi(player_rep,max_rival_district_rep(z)) >= DOMINANCE
 		if respect_dominance and dominant and rng.randi_range(1,100) > 8:
 			# Strong local names get most leads privately. Convert the slot only
 			# if our company qualifies; a rival's lead is not on our map.
-			if player_rep >= 50 and jobs_done > 0 and referral_id() < 0:
+			if player_rep >= DOMINANCE and jobs_done > 0 and referral_id() < 0:
 				if add_quote(t,z,rng,selected,stop_at,true) or (t != 0 and add_quote(0,z,rng,selected,stop_at,true)):
 					var id := int(market.keys().back())
 					activate_referral(id,"Mieszkańcy · "+zone_name(z),false)
@@ -1069,7 +1088,7 @@ func reserve_district_referral() -> void:
 		var t := trade_id(id)
 		if id < LOT_START or t > 2 or not quote_visible(id): continue
 		var player_rep := district_rep(district_for_job(id))
-		if player_rep >= 50: continue # the 50+ conversion was already rolled for this slot
+		if player_rep >= DOMINANCE: continue # the 100+ conversion was already rolled for this slot
 		var chance := referral_chance_for_rep(player_rep)
 		if chance <= 0 or rng.randi_range(1,100) > chance or not missing_requirements(id).is_empty(): continue
 		# This is a new wave, so it hasn't advertised its public offers yet.
@@ -1217,7 +1236,7 @@ func rival_take() -> void:
 	# referral or the same public listing, even when both firms know the district.
 	if rng.randi_range(1,100) <= referral_chance_for_rep(rival_district_rep(zone,rival)):
 		var referral_district := rival_key(zone,rival)
-		rival_wins[referral_district] = mini(42,int(rival_wins.get(referral_district,0))+2)
+		rival_wins[referral_district] = mini(RIVAL_CAP,int(rival_wins.get(referral_district,0))+2)
 		return
 	var doable := 0
 	for id in market:
@@ -1228,13 +1247,14 @@ func rival_take() -> void:
 		if doable <= 1 and missing_requirements(id).is_empty(): continue
 		market[id] = 0
 		var key := rival_key(zone,rival)
-		rival_wins[key] = mini(42,int(rival_wins.get(key,0))+1)
+		rival_wins[key] = mini(RIVAL_CAP,int(rival_wins.get(key,0))+1)
 		return
 
 func offers() -> Array[int]:
 	refresh_market()
 	ensure_actionable()
 	rival_take()
+	rival_tick()
 	var ids: Array[int] = []
 	if referral_id() >= 0: ids.append(referral_id())
 	for id in market:
@@ -1807,3 +1827,94 @@ func restore_economy(e: Variant) -> void:
 	ratings.clear()
 	for r in e.get("ratings",[]): ratings.append(clampi(int(r),1,5))
 	last_rating = clampi(int(e.get("last_rating",0)),0,5)
+
+
+# ---------------------------------------------------------------------------
+# v0.21: rywale rosną sami, mogą pierwsi dojść do 100 REP w dzielnicy
+# i prowadzą kampanie między sobą oraz przeciw graczowi.
+
+func firm_name(id: int) -> String:
+	if id < 0: return company_name
+	var names := rival_names()
+	return names[id] if id < names.size() else "Rywal"
+
+func add_campaign(z: int,by: int,target: int,loss: int) -> void:
+	campaigns.append({"z":z,"by":by,"target":target,"until":market_time+CAMPAIGN_SHOW,"loss":loss})
+	while campaigns.size() > 12: campaigns.pop_front()
+
+func active_campaigns(z := -1) -> Array:
+	var out: Array = []
+	for c in campaigns:
+		if float(c.until) > market_time and (z < 0 or int(c.z) == z): out.append(c)
+	return out
+
+func campaign_label(c: Dictionary) -> String:
+	var by := "Ty" if int(c.by) < 0 else firm_name(int(c.by))
+	var target := "Twoja firma" if int(c.target) < 0 else firm_name(int(c.target))
+	return "%s → %s" % [by,target]
+
+func district_leader(z: int) -> int:
+	# -2 = nikt nie dominuje; -1 = gracz; 0/1 = rywal.
+	var best := -2
+	var best_rep := DOMINANCE-1
+	if zone_open(z) and district_rep(z) > best_rep:
+		best = -1
+		best_rep = district_rep(z)
+	for id in range(2):
+		if rival_district_rep(z,id) > best_rep:
+			best = id
+			best_rep = rival_district_rep(z,id)
+	return best
+
+func rival_home(id: int) -> int:
+	var rng := wave_rng(0,77311+id*101)
+	return rng.randi_range(0,maxi(0,zone_count()-1))
+
+func rival_tick() -> void:
+	if not rivals_grow or jobs_done == 0 or (away() and not branch) or market_wave < 0: return
+	if rival_growth_wave < 0 or rival_growth_wave > market_wave: rival_growth_wave = market_wave-1
+	var steps := mini(3,market_wave-rival_growth_wave)
+	for i in range(steps):
+		var wave := market_wave-steps+1+i
+		rival_growth(wave)
+		rival_campaign(wave)
+	rival_growth_wave = market_wave
+
+func rival_growth(wave: int) -> void:
+	for id in range(2):
+		var rng := wave_rng(wave,52021+id*37)
+		var focus := rival_home(id) if rng.randi_range(1,100) <= 50 else rng.randi_range(0,zone_count()-1)
+		var key := rival_key(focus,id)
+		var before := rival_district_rep(focus,id)
+		rival_wins[key] = mini(RIVAL_CAP,int(rival_wins.get(key,0))+rng.randi_range(1,2))
+		if before < DOMINANCE and rival_district_rep(focus,id) >= DOMINANCE and district_rep(focus) < DOMINANCE:
+			branch_events.append("%s dominuje: %s" % [firm_name(id),zone_name(focus)])
+
+func rival_campaign(wave: int) -> void:
+	var rng := wave_rng(wave,63107)
+	if rng.randi_range(1,100) > RIVAL_CAMPAIGN_CHANCE: return
+	var by := rng.randi_range(0,1)
+	# Atakujący wybiera dzielnicę, w której ktoś inny jest najmocniejszy.
+	var best_z := -1
+	var best_target := -2
+	var best_rep := 14
+	for z in range(zone_count()):
+		var other := 1-by
+		if rival_district_rep(z,other) > best_rep:
+			best_z = z; best_target = other; best_rep = rival_district_rep(z,other)
+		if zone_open(z) and district_rep(z) > best_rep and district_rep(z) >= 15:
+			best_z = z; best_target = -1; best_rep = district_rep(z)
+	if best_z < 0: return
+	for c in active_campaigns(best_z):
+		if int(c.by) == by: return
+	var loss := 0
+	if rng.randi_range(1,100) <= 65:
+		loss = mini(best_rep,rng.randi_range(3,6+floori(float(rival_district_rep(best_z,by))/20.0)))
+		if best_target < 0:
+			district_points[str(best_z)] = maxi(0,district_rep(best_z)-loss)
+		else:
+			var key := rival_key(best_z,best_target)
+			rival_losses[key] = int(rival_losses.get(key,0))+loss
+	add_campaign(best_z,by,best_target,loss)
+	if best_target < 0:
+		branch_events.append("%s: kampania przeciw Tobie, %s" % [firm_name(by),"−%d REP" % loss if loss > 0 else "bez skutku"])

@@ -4,7 +4,7 @@ const State = preload("res://state.gd")
 
 class RivalMarket extends State:
 	func max_rival_district_rep(z: int) -> int:
-		return 50 if z == 1 else 0
+		return State.DOMINANCE if z == 1 else 0
 
 var failures := 0
 
@@ -21,6 +21,7 @@ func full_market(city: int, state: State) -> State:
 	state.cash = 80000
 	state.reputation = 80
 	state.referral_count = 1
+	state.rivals_grow = false
 	for z in range(1,state.zone_count()): state.unlocked.append(z)
 	return state
 
@@ -62,16 +63,16 @@ func verify_rotation() -> void:
 			check(absi(value*count.size()-120) <= count.size(),"first public slot balanced exactly over 120 waves")
 		check(base.referrals.is_empty(),"no ambient referrals at zero local reputation")
 		var lead := full_market(city,State.new())
-		lead.district_points["1"] = 25
+		lead.district_points["1"] = 40
 		var local := sample(lead,120)
 		check(int(local.referrals.get(1,0)) >= 8,"local score increasingly converts open offers to referrals")
 		check(int(local.public.get(1,0)) < int(base.public.get(1,0)),"fewer public offers in same district")
 		check(local.referrals.size() == 1,"reputation benefit stays local")
 		var stronghold := full_market(city,State.new())
-		stronghold.district_points["1"] = 50
+		stronghold.district_points["1"] = State.DOMINANCE
 		var dominant := sample(stronghold,120)
-		check(int(dominant.referrals.get(1,0)) > int(dominant.public.get(1,0)),"from 50: player recommendations dominate local public offers")
-		check(int(dominant.public.get(1,0))*3 < int(base.public.get(1,0)),"from 50: public work scarce in that district")
+		check(int(dominant.referrals.get(1,0)) > int(dominant.public.get(1,0)),"from DOMINANCE: player recommendations dominate local public offers")
+		check(int(dominant.public.get(1,0))*3 < int(base.public.get(1,0)),"from DOMINANCE: public work scarce in that district")
 		var rival := full_market(city,RivalMarket.new())
 		var rival_board := sample(rival,120)
 		check(int(rival_board.public.get(1,0))*3 < int(base.public.get(1,0)),"same public scarcity under rival dominance")
@@ -80,7 +81,7 @@ func verify_rotation() -> void:
 func verify_guarantees() -> void:
 	var model := full_market(0,State.new())
 	model.unlocked = [0]
-	model.district_points["0"] = 50
+	model.district_points["0"] = State.DOMINANCE
 	model.cash = 0
 	model.market_time = 3.0
 	var board := model.offers()

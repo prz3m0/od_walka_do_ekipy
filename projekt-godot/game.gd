@@ -939,17 +939,28 @@ func draw_ranking() -> void:
 	txt(366,276,scope,11,MUTED)
 	for i in range(rows.size()):
 		var r: Dictionary = rows[i]
-		var y := 286.0+62*i
-		box(Rect2(24,y,432,54),PANEL2 if r.player else PANEL,12)
-		strong(37,y+33,"%d. %s" % [i+1,str(r.name).left(21)],15,MINT if r.player else TEXT)
-		center_bold(313,y+33,"%d" % r.overall,15,GOLD)
-		center_bold(398,y+33,"%d" % r.rep,16,MINT)
+		var y := 286.0+52*i
+		box(Rect2(24,y,432,46),PANEL2 if r.player else PANEL,12)
+		strong(37,y+29,"%d. %s" % [i+1,str(r.name).left(21)],15,MINT if r.player else TEXT)
+		center_bold(313,y+29,"%d" % r.overall,15,GOLD)
+		center_bold(398,y+29,"%d" % r.rep,16,GOLD if rank_zone >= 0 and int(r.rep) >= State.DOMINANCE else MINT)
+	var live: Array = state.active_campaigns(rank_zone)
+	if rank_zone >= 0:
+		for i in range(mini(2,live.size())):
+			var c: Dictionary = live[live.size()-1-i]
+			txt(28,450+i*14,"Kampania: %s · %s" % [state.campaign_label(c),"−%d REP" % int(c.loss) if int(c.loss) > 0 else "bez skutku"],11,Color("#f87171"))
 	if state.away() and not state.branch:
 		txt(26,486,"Rywale pojawią się po otwarciu filii.",16,MUTED)
 	elif rank_zone < 0:
 		txt(26,482,"Strzałkami wybierz dzielnicę, by porównać firmy.",14,MUTED)
-		txt(26,508,"Od 50 REP w dzielnicy dominują prywatne polecenia.",14,MUTED)
+		txt(26,508,"Od 100 REP w dzielnicy dominują prywatne polecenia.",14,MUTED)
 		button(Rect2(24,532,432,46),"Kampanie lokalne","rank_scope",1,MINT,false,15)
+		var all: Array = state.active_campaigns()
+		eyebrow(26,604,"KAMPANIE W TOKU")
+		if all.is_empty(): txt(26,628,"Teraz nikt nie prowadzi kampanii.",14,MUTED)
+		for i in range(mini(6,all.size())):
+			var c: Dictionary = all[all.size()-1-i]
+			txt(26,628+i*19,"%s: %s · %s" % [state.zone_name(int(c.z)).left(14),state.campaign_label(c),"−%d" % int(c.loss) if int(c.loss) > 0 else "bez skutku"],12,Color("#f87171") if int(c.target) < 0 else TEXT)
 	else:
 		draw_campaign(rank_zone,rows)
 	button(Rect2(24,741,432,51),"Wróć na mapę","city",-1,PANEL2)
@@ -2019,15 +2030,29 @@ func draw_districts() -> void:
 	for z in range(count):
 		var top := 269.0 + z*(44.0 if compact else 71.0)
 		box(Rect2(24,top,432,40 if compact else 64),PANEL,10 if compact else 15)
-		var status: String = "%d REP" % state.district_rep(z) if state.zone_open(z) else state.zone_requirement(z)
+		var war: bool = not state.active_campaigns(z).is_empty()
+		if war: box(Rect2(24,top,432,40 if compact else 64),Color(0,0,0,0),10 if compact else 15,Color("#f87171"),2)
+		var status: String = "Ty %d" % state.district_rep(z) if state.zone_open(z) else state.zone_requirement(z)
+		var rivals := rival_line(z,15 if compact else 20) if state.zone_open(z) else ""
+		var leader: int = state.district_leader(z)
+		var name_col: Color = GOLD if leader == -1 else (Color("#f87171") if leader >= 0 else TEXT)
 		if compact:
-			strong(38,top+18,state.zone_name(z),14)
-			txt(38,top+34,status,11,MINT if state.zone_open(z) else MUTED)
+			strong(38,top+18,state.zone_name(z),14,name_col)
+			if war: txt(250,top+18,"KAMPANIA",11,Color("#f87171"))
+			txt(38,top+34,status + rivals,11,MINT if state.zone_open(z) else MUTED)
 			button(Rect2(345,top+5,100,30),"Na mapie","district",z,PANEL2,false,12)
 		else:
-			strong(42,top+24,state.zone_name(z),17)
-			txt(42,top+47,"Twoja reputacja: " + status if state.zone_open(z) else status,13,MINT if state.zone_open(z) else MUTED)
+			strong(42,top+24,state.zone_name(z),17,name_col)
+			if war: txt(225,top+24,"KAMPANIA",12,Color("#f87171"))
+			txt(42,top+47,status + rivals,11,MINT if state.zone_open(z) else MUTED)
 			button(Rect2(319,top+13,118,36),"Na mapie","district",z,PANEL2,false,13)
+
+func rival_line(z: int,width: int) -> String:
+	if state.away() and not state.branch: return ""
+	var out := ""
+	for id in range(2):
+		out += "  ·  %s %d" % [state.firm_name(id).left(width).strip_edges(),state.rival_district_rep(z,id)]
+	return out
 
 func draw_garage() -> void:
 	var level: int = state.van_level()

@@ -1,3 +1,12 @@
+Od Wałka do Ekipy 0.21 | Rywalizacja w dzielnicach
+DOMINACJA w dzielnicy od 100 REP (było 50). Polecenia rosną wolniej, ale dłużej.
+RYWALE rosną sami: każda firma ma swoją mocną dzielnicę i czasem pierwsza dobija do 100 REP.
+  Wtedy zabiera tam większość zleceń, trzeba ją osłabić kampanią.
+REPUTACJA RYWALI widoczna przy każdej dzielnicy (Baza -> Dzielnice); nazwa dzielnicy
+  złota = dominujesz Ty, czerwona = dominuje rywal.
+KAMPANIE prowadzą też rywale: między sobą i przeciw Tobie (komunikat na ekranie).
+  Kampania w toku jest widoczna (kto -> przeciw komu, ile REP) przy dzielnicy i w Rankingu.
+
 Od Wałka do Ekipy 0.20 | Szczecin, hurtownie, finanse firmy
 NOWE MIASTO: Szczecin (prawdziwa mapa BDOT10k, 4,3 × 3,5 km).
   10 dzielnic z reputacją i rankingiem, 97 adresów, 8 działek pod budowę.
