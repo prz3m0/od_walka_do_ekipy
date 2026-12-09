@@ -11,11 +11,19 @@ const HISTORICAL := [
 ]
 # IDs are append-only and identify the local career save, independent of list ordering.
 const PLAYABLE := [
-	{"name":"Białogard","layout":"res://city_layout.gd","art":"res://art/city_bialogard.svg","zones":["Osiedle","Śródmieście","Za Liśnicą","Szosa Połczyńska"],"key":"bialogard","teryt":"3201","export":"13.03.2026"},
-	{"name":"Koszalin","layout":"res://city_koszalin.gd","art":"res://art/city_koszalin.svg","zones":["Przy dworcu","Śródmieście","Przy parku","Południe centrum","Piłsudskiego","Za Zwycięstwa"],"key":"koszalin","teryt":"3261","export":"03.10.2026"},
-	{"name":"Szczecin","layout":"res://city_szczecin.gd","art":"res://art/city_szczecin.svg","zones":["Stare Miasto","Centrum","Nowe Miasto","Śródmieście-Zachód","Śródmieście-Północ","Łasztownia","Turzyn","Pogodno","Łękno","Niebuszewo"],"key":"szczecin","teryt":"3262","export":"03.10.2026","downloaded":"09.12.2026","pay_scale":1.3,"extra_offers":2,"expansion":1}
+	{"name":"Białogard","layout":"res://city_layout.gd","art":"res://art/city_bialogard.svg","zones":["Osiedle","Śródmieście","Za Liśnicą","Szosa Połczyńska"],"key":"bialogard","teryt":"3201","export":"13.03.2026",
+		"suppliers":[{"name":"Skład Budowlany Parsęta","note":"Jedyna hurtownia w mieście.","rates":[0,12,22,28,33],"fees":[0,450,1050,2100,3800]}]},
+	{"name":"Koszalin","layout":"res://city_koszalin.gd","art":"res://art/city_koszalin.svg","zones":["Przy dworcu","Śródmieście","Przy parku","Południe centrum","Piłsudskiego","Za Zwycięstwa"],"key":"koszalin","teryt":"3261","export":"03.10.2026",
+		"suppliers":[{"name":"Hurtownia Bałtyk","note":"Tani start, mniejsze rabaty.","rates":[0,10,20,27,32],"fees":[0,380,900,1900,3400]},
+			{"name":"Megaskład Pomorze","note":"Drogi kontrakt, duże rabaty.","rates":[0,15,24,31,37],"fees":[0,700,1500,2900,5200]}]},
+	{"name":"Szczecin","layout":"res://city_szczecin.gd","art":"res://art/city_szczecin.svg","zones":["Stare Miasto","Centrum","Nowe Miasto","Śródmieście-Zachód","Śródmieście-Północ","Łasztownia","Turzyn","Pogodno","Łękno","Niebuszewo"],"key":"szczecin","teryt":"3262","export":"03.10.2026","downloaded":"09.12.2026","pay_scale":1.3,"extra_offers":2,"expansion":1,
+		"suppliers":[{"name":"Hurtownia Odra","note":"Tani start, mniejsze rabaty.","rates":[0,12,23,30,36],"fees":[0,520,1200,2400,4300]},
+			{"name":"Centrum Budowlane Pomorzany","note":"Drogi kontrakt, duże rabaty.","rates":[0,16,26,34,40],"fees":[0,900,1900,3600,6400]}]}
 ]
 # Duże miasta mają wyższe stawki. Bez "expansion" drugim rynkiem jest drugie z pary Białogard/Koszalin.
+static func suppliers(id: int) -> Array:
+	return PLAYABLE[id].get("suppliers",[]) if valid(id) else []
+
 static func pay_scale(id: int) -> float:
 	return float(PLAYABLE[id].get("pay_scale",1.0)) if valid(id) else 1.0
 

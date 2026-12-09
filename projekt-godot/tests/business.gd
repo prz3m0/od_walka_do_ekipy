@@ -43,15 +43,15 @@ func verify_economy(home: int) -> void:
 	var job := actionable(s)
 	var standard := s.material_quote(job)
 	before = s.cash
-	check(s.buy_wholesale(1) and s.cash == before-State.WHOLESALE_FEES[1],"one-time contract charge")
-	check(s.material_quote(job) == standard-floori(standard*.12),"visible materials reflect contract")
+	check(s.buy_wholesale(1) and s.cash == before-s.supplier_fee(0,1),"one-time contract charge")
+	check(s.material_quote(job) == standard-floori(standard*s.supplier_rate(0,1)/100.0),"visible materials reflect contract")
 	s.jobs_done = 5
 	var home_board := s.offers()
 	before = s.cash
 	var other := 1-home
 	check(s.unlock_expansion() and s.cash == before-State.EXPANSION_COST and not s.unlock_expansion(),"single market entry fee")
 	check(s.visit_city(other) and s.city_id == other and s.home_city == home and s.company_name == "Dom i spółka" and s.cash == before-State.EXPANSION_COST and 3 in s.gear,"expansion shares identity, balance and tools")
-	check(not s.zone_open(1),"district licences stay local")
+	check(not s.zone_open(1) and s.wholesale == 0,"district licences and wholesale contracts stay local")
 	job = actionable(s)
 	var materials := s.material_quote(job)
 	var quote := s.details(job).duplicate(true)
@@ -60,7 +60,9 @@ func verify_economy(home: int) -> void:
 	before = s.cash
 	check(s.begin(job) and s.cash == before-materials-travel and not s.visit_city(home),"one upfront charge, no travel mid-job")
 	s.step(1,0,-1)
-	check(s.buy_wholesale(2) and s.material_quote(job) == materials,"new deal doesn't change accepted costs")
+	s.hire()
+	var alt: int = s.supplier_list().size()-1
+	check(s.buy_wholesale(1,alt) and s.supplier == alt and s.buy_wholesale(2,alt) and s.material_quote(job) == materials,"second local wholesaler; new deal doesn't change accepted costs")
 	var balance := s.cash
 	var p := persisted(s)
 	check(p.home_city == home and p.city_id == other and p.active and p.cash == balance and p.travel_paid == travel and p.progress[0] > 0 and p.details(job) == quote,"active away quote and every cost resume")
@@ -80,8 +82,8 @@ func verify_economy(home: int) -> void:
 	check(s.buy_branch() and s.cash == before-State.BRANCH_COST and not s.buy_branch(),"branch fee is one-time")
 	check(s.commute_rate() == State.LOCAL_TRAVEL and s.travel_fee(actionable(s)) == State.LOCAL_TRAVEL,"branch uses local delivery before buying a van")
 	s = persisted(s)
-	check(s.wholesale == 2 and s.van and s.branch and s.expanded and s.away_jobs == State.BRANCH_JOBS and s.city_id == other,"investments survive restart")
-	check(s.visit_city(home) and s.zone_open(1),"home unlocks survive restarting from other city")
+	check(s.wholesale == 2 and s.supplier == s.supplier_list().size()-1 and s.van and s.branch and s.expanded and s.away_jobs == State.BRANCH_JOBS and s.city_id == other,"investments survive restart")
+	check(s.visit_city(home) and s.zone_open(1) and s.wholesale == 1 and s.supplier == 0,"home unlocks and home contract survive restarting from other city")
 	check(s.visit_city(other),"revisit expansion")
 	s.branch = false
 	s.cash = 0

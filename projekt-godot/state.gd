@@ -29,7 +29,7 @@ const TRADES := ["Malowanie","Podłogi","Płytki","Dachy","Budowa domów"]
 const WINDOW := 64.0
 # v0.19: wszystkie prace trwają 2x dłużej (ręczne, pomocnik i wysłana ekipa).
 const WORK_TIME_SCALE := 2.0
-const SAVE_VERSION := 12
+const SAVE_VERSION := 13
 const CAMPAIGN_UPGRADE := [0,900,1750,2950,4400,6200,8500]
 const CAMPAIGN_FEE := [0,220,440,680,900,1150,1400]
 const CAMPAIGN_ODDS := [0,58,70,82,86,90,94]
@@ -62,6 +62,8 @@ const WHOLESALE_FEES := [0,450,1050,2100,3800]
 const WHOLESALE_REP := [0,4,12,20,28]
 const WHOLESALE_RATES := [0,12,22,28,33]
 const WHOLESALE_MAX := 4
+# v0.20: hurtownie są lokalne. Lepszy kontrakt wymaga większej firmy (ludzi w ekipach).
+const WHOLESALE_STAFF := [0,0,1,3,5]
 const TUTORIAL_LOTS := [3,4,9,7]
 const TRADE_TOOLS := [[],[3],[2],[1,4],[5,6]]
 const PAINT_ROOMS := [
@@ -86,6 +88,9 @@ var home_van_level := 0
 var branch_van_level := 0
 var legacy_districts := false
 var wholesale := 0
+# Hurtownia, z którą firma ma kontrakt w bieżącym mieście; legacy_wholesale to dawny wspólny kontrakt.
+var supplier := 0
+var legacy_wholesale := 0
 var expanded := false
 var branch := false
 var away_jobs := 0
@@ -195,12 +200,48 @@ func upgrade_van() -> bool:
 func van_upgrade_cost() -> int:
 	return int(VAN_UPGRADES[mini(van_level()+1,VAN_MAX_LEVEL)])
 
-func wholesale_eligible(level: int) -> bool:
-	return level >= 1 and level <= WHOLESALE_MAX and level == wholesale+1 and reputation >= WHOLESALE_REP[level] and can_spend(WHOLESALE_FEES[level])
+func supplier_list() -> Array:
+	return Cities.suppliers(city_id)
 
-func buy_wholesale(level: int) -> bool:
-	if not wholesale_eligible(level): return false
-	cash -= WHOLESALE_FEES[level]
+func supplier_fee(sup: int, level: int) -> int:
+	var list := supplier_list()
+	if sup < 0 or sup >= list.size() or level < 1 or level > WHOLESALE_MAX: return 0
+	return int(list[sup].fees[level])
+
+func supplier_rate(sup: int, level: int) -> int:
+	var list := supplier_list()
+	if sup < 0 or sup >= list.size() or level < 1 or level > WHOLESALE_MAX: return 0
+	return int(list[sup].rates[level])
+
+func wholesale_rate() -> int:
+	return supplier_rate(supplier,wholesale)
+
+func company_staff() -> int:
+	var total := staffed()
+	if branch:
+		var other: Dictionary = city_records.get(str(other_city()),{}).get("equipment",{})
+		total += int(other.get("staff",0))
+	return total
+
+func wholesale_block(level: int, sup := -1) -> String:
+	if sup < 0: sup = supplier
+	if sup >= supplier_list().size() or level < 1 or level > WHOLESALE_MAX: return "Brak oferty."
+	var switching := sup != supplier and wholesale > 0
+	var next := 1 if switching else wholesale+1
+	if level != next: return "Najpierw poprzedni poziom." if level > next else "Podpisano."
+	if reputation < WHOLESALE_REP[level]: return "Wymaga %d reputacji." % WHOLESALE_REP[level]
+	if company_staff() < WHOLESALE_STAFF[level]: return "Wymaga %d osób w ekipach firmy." % WHOLESALE_STAFF[level]
+	if not can_spend(supplier_fee(sup,level)): return "Za mało gotówki."
+	return ""
+
+func wholesale_eligible(level: int, sup := -1) -> bool:
+	return wholesale_block(level,sup).is_empty()
+
+func buy_wholesale(level: int, sup := -1) -> bool:
+	if sup < 0: sup = supplier
+	if not wholesale_eligible(level,sup): return false
+	cash -= supplier_fee(sup,level)
+	supplier = sup
 	wholesale = level
 	return true
 
@@ -238,6 +279,7 @@ func capture_city_record() -> Dictionary:
 		"referral":referral.duplicate(true) if referral_id() >= 0 else {},
 		"referral_count":referral_count,"jobs_since_referral":jobs_since_referral,
 		"equipment":equipment_record(),"completed":completed.duplicate(),"local_rep":local_rep,"rival_wave":rival_wave,
+		"supplier":supplier,"wholesale":wholesale,
 		"district_points":district_points.duplicate(),"rival_wins":rival_wins.duplicate(),
 		"rival_losses":rival_losses.duplicate(),"campaign_waves":campaign_waves.duplicate(),
 		"last_material":last_material,"last_travel":last_travel,
@@ -267,7 +309,8 @@ func restore_board(value: Variant, wave: int) -> void:
 func equipment_record() -> Dictionary:
 	return {"gear":gear.duplicate(),"pro_tools":pro_tools.duplicate(),"staff":maxi(staff,int(helper)),
 		"kit":crew_kit,"tool_tiers":tool_tiers.duplicate(),"upgraded":upgraded,"ladder":ladder,"renovation":renovation,
-		"auto_level":auto_level,"auto_bought":auto_level > 0,"auto_on":auto_on,"auto_last_finish":auto_last_finish}
+		"auto_level":auto_level,"auto_bought":auto_level > 0,"auto_on":auto_on,"auto_last_finish":auto_last_finish,
+		"workers":workers.duplicate(true)}
 
 func restore_equipment(e: Dictionary) -> void:
 	gear.clear()
@@ -285,6 +328,10 @@ func restore_equipment(e: Dictionary) -> void:
 	auto_level = clampi(int(e.get("auto_level",int(bool(e.get("auto_bought",false))))),0,AUTO_MAX_LEVEL)
 	auto_last_finish = float(e.get("auto_last_finish",-1.0))
 	auto_on = auto_level > 0 and bool(e.get("auto_on",false))
+	workers.clear()
+	for w in e.get("workers",[]):
+		if w is Dictionary: workers.append({"name":str(w.get("name","Pracownik")),"speed":clampi(int(w.get("speed",3)),1,5),"quality":clampi(int(w.get("quality",3)),1,5),"level":clampi(int(w.get("level",1)),1,WORKER_MAX_LEVEL)})
+	sync_workers()
 
 func can_visit(id: int) -> bool:
 	return id != city_id and (id == home_city or (expanded and id == expansion_city())) and (not active or (branch and crew_until >= 0.0))
@@ -304,6 +351,7 @@ func switch_city(id: int) -> bool:
 	restore_referral(record)
 	local_rep = int(record.get("local_rep",0))
 	restore_rivals(record)
+	restore_supplier(record)
 	if branch:
 		restore_equipment(record.get("equipment",{}))
 		completed.clear()
@@ -365,6 +413,7 @@ func send_crew() -> bool:
 		var task: Array = original_details.tasks[i]
 		seconds += (1.0-progress[i])*float(task[2])*WORK_TIME_SCALE / (.8*tool_speed(task_tool(i)))
 	seconds *= float(VAN_CREW_FACTORS[van_level()])
+	seconds *= event_slow(int(original_details.get("trade",0)))/crew_speed()
 	crew_until = market_time + maxf(4.0*WORK_TIME_SCALE,seconds/(1.0+.35*(staffed()-1)))
 	branch_events.append("%s: ekipa zaczęła zlecenie" % Cities.name_for(city_id))
 	return true
@@ -428,11 +477,12 @@ func branch_crew_seconds(id: int) -> int:
 	return maxi(0,ceili(deadline-market_time))
 
 func tick_branches(allow_auto := true, allow_here_auto := true) -> bool:
-	var changed := settle_crew()
+	var changed := process_weeks()
+	if settle_crew(): changed = true
 	if not branch: return changed
 	if allow_auto and allow_here_auto and try_auto(): changed = true
 	var here := city_id
-	var other := 1-here
+	var other := other_city()
 	var stored: Dictionary = city_records.get(str(other),{})
 	var work: Dictionary = stored.get("work",{})
 	var equipment: Dictionary = stored.get("equipment",{})
@@ -873,10 +923,10 @@ func details(id: int) -> Dictionary:
 				d["room_scopes"] = ["Układanie płytek"]
 				d["room_trades"] = [2]
 				d["tasks"] = [["Wyrównaj podłoże",0,7.0,2],["Dotnij i ułóż płytki",0,13.0,2],["Zafuguj narożniki",0,9.0,2]]
-	var big := Cities.pay_scale(city_id)
-	if big != 1.0:
-		d["pay"] = roundi(float(d.pay)*big/10.0)*10
-		d["cost"] = roundi(float(d.cost)*(1.0+(big-1.0)*.5)/10.0)*10
+	var big := Cities.pay_scale(city_id)*event_pay()*rating_pay()
+	var dear := (1.0+(Cities.pay_scale(city_id)-1.0)*.5)*event_materials()
+	if big != 1.0: d["pay"] = roundi(float(d.pay)*big/10.0)*10
+	if dear != 1.0: d["cost"] = roundi(float(d.cost)*dear/10.0)*10
 	if away(): d["pay"] += maxi(80,roundi(int(d.pay)*0.12/10)*10)
 	detail_cache[id] = d
 	return d
@@ -1134,7 +1184,7 @@ func material_quote(id: int) -> int:
 	if not valid_job(id): return 0
 	if active and job == id: return material_paid-travel_paid
 	var cost := int(details(id).get("cost",0))
-	var discounted := cost - floori(float(cost*WHOLESALE_RATES[wholesale])/100.0)
+	var discounted := cost - floori(float(cost*wholesale_rate())/100.0)
 	return 0 if customer_supplies(id,discounted) else discounted
 
 func travel_fee(id: int = -1) -> int:
@@ -1142,8 +1192,16 @@ func travel_fee(id: int = -1) -> int:
 	if not valid_job(id): return 0
 	if active and job == id: return travel_paid
 	var cost := int(details(id).get("cost",0))
-	var discounted := cost - floori(float(cost*WHOLESALE_RATES[wholesale])/100.0)
+	var discounted := cost - floori(float(cost*wholesale_rate())/100.0)
 	return 0 if customer_supplies(id,discounted) else commute_rate()
+
+func restore_supplier(record: Dictionary) -> void:
+	if record.has("supplier"):
+		supplier = clampi(int(record.supplier),0,maxi(0,supplier_list().size()-1))
+		wholesale = clampi(int(record.get("wholesale",0)),0,WHOLESALE_MAX)
+	else:
+		supplier = 0
+		wholesale = legacy_wholesale
 
 func materials(id: int) -> int:
 	return material_quote(id) + travel_fee(id)
@@ -1228,6 +1286,7 @@ func begin(id: int) -> bool:
 	if not can_begin(id): return false
 	snapshot_job_cost(id)
 	cash -= material_paid
+	ledger("materials",material_paid)
 	var from_referral := is_referral(id)
 	open_job(id)
 	if from_referral: referral.clear()
@@ -1249,6 +1308,7 @@ func hire() -> bool:
 	cash -= HIRE_COST
 	staff = staffed()+1
 	helper = true
+	sync_workers()
 	return true
 
 func upgrade() -> bool:
@@ -1293,8 +1353,9 @@ func step(dt: float, player: int, crew: int) -> void:
 		elif shared_tool_busy(player,crew):
 			h = false
 	if p and h: parallel_time += dt
+	var slow := event_slow(int(original_details.get("trade",0)))
 	if p:
-		var rate := tool_speed(task_tool(player))
+		var rate := tool_speed(task_tool(player))/slow
 		if h and player == crew:
 			rate *= [1.55,1.55,1.70,1.85,2.00][clampi(maxi(crew_kit,tool_level(7)),0,4)]
 		progress[player] = minf(1.0, progress[player] + dt * rate / (float(original_details.tasks[player][2])*WORK_TIME_SCALE))
@@ -1303,6 +1364,7 @@ func step(dt: float, player: int, crew: int) -> void:
 		var rate := .8*tool_speed(tool)
 		if tool <= 0 and crew_kit >= 2: rate = [0.8,0.8,1.15,1.35,1.55][crew_kit]
 		elif tool > 0 and tool_level(7) >= 2: rate *= [1.0,1.0,1.25,1.40,1.55][tool_level(7)]
+		rate *= crew_speed()/slow
 		progress[crew] = minf(1.0, progress[crew] + dt * rate / (float(original_details.tasks[crew][2])*WORK_TIME_SCALE))
 
 func ready_to_invoice() -> bool:
@@ -1320,7 +1382,11 @@ func invoice() -> int:
 	last_new_referral = -1
 	var reward: int = closed_quote.pay
 	cash += reward
-	reputation += int(closed_quote.rep)
+	ledger("income",reward)
+	ledger("jobs",1)
+	var stars := rate_job(closed_quote,helper)
+	record_rating(stars)
+	reputation += int(closed_quote.rep) + (1 if stars == 5 else 0)
 	local_rep += int(closed_quote.rep)
 	var zone_key := str(district_for_job(finished))
 	district_points[zone_key] = district_rep(int(zone_key))+int(closed_quote.rep)
@@ -1377,9 +1443,9 @@ func snapshot() -> Dictionary:
 	var records := city_records.duplicate(true)
 	records[str(city_id)] = capture_city_record()
 	return {"version":SAVE_VERSION,"city_id":home_city,"current_city":city_id,"company_name":company_name,"campaign_level":campaign_level,
-		"van":van,"home_van_level":home_van_level,"branch_van_level":branch_van_level,"wholesale":wholesale,"expanded":expanded,"branch":branch,"away_jobs":away_jobs,"city_records":records,"travel_paid":travel_paid,"gear":gear.duplicate(),"pro_tools":pro_tools.duplicate(),"unlocked":unlocked.duplicate(),"material_paid":material_paid,
+		"van":van,"home_van_level":home_van_level,"branch_van_level":branch_van_level,"wholesale":wholesale,"supplier":supplier,"legacy_wholesale":legacy_wholesale,"expanded":expanded,"branch":branch,"away_jobs":away_jobs,"city_records":records,"travel_paid":travel_paid,"gear":gear.duplicate(),"pro_tools":pro_tools.duplicate(),"unlocked":unlocked.duplicate(),"material_paid":material_paid,
 		"career_seed":career_seed,"market_wave":market_wave,"market_board":market_board(),"active_quote":original_details.duplicate(true) if active else {},
-		"legacy_active":legacy_active,"market_time":market_time,"saved_at":Time.get_unix_time_from_system(),"ladder":ladder,"renovation":renovation,"last_closed":last_closed.duplicate(),"jobs_done":jobs_done,"job":job,"completed":completed.duplicate(),"cash":cash,"reputation":reputation,"helper":helper,"crew_kit":crew_kit,"upgraded":upgraded,"active":active,"progress":progress.duplicate(),"parallel_time":parallel_time,"crew_until":crew_until,"local_rep":local_rep,"equipment":equipment_record(),"branch_events":branch_events.duplicate()}
+		"legacy_active":legacy_active,"market_time":market_time,"saved_at":Time.get_unix_time_from_system(),"ladder":ladder,"renovation":renovation,"last_closed":last_closed.duplicate(),"jobs_done":jobs_done,"job":job,"completed":completed.duplicate(),"cash":cash,"reputation":reputation,"helper":helper,"crew_kit":crew_kit,"upgraded":upgraded,"active":active,"progress":progress.duplicate(),"parallel_time":parallel_time,"crew_until":crew_until,"local_rep":local_rep,"equipment":equipment_record(),"branch_events":branch_events.duplicate(),"economy":economy_record()}
 
 func restore(d: Dictionary) -> void:
 	var version := int(d.get("version",0))
@@ -1392,6 +1458,8 @@ func restore(d: Dictionary) -> void:
 	home_van_level = clampi(int(d.get("home_van_level",int(van))),0,VAN_MAX_LEVEL)
 	branch_van_level = clampi(int(d.get("branch_van_level",0)),0,VAN_MAX_LEVEL)
 	wholesale = clampi(int(d.get("wholesale",0)),0,WHOLESALE_MAX) if version >= 8 else 0
+	legacy_wholesale = wholesale if version < 13 else clampi(int(d.get("legacy_wholesale",0)),0,WHOLESALE_MAX)
+	supplier = clampi(int(d.get("supplier",0)),0,maxi(0,Cities.suppliers(int(d.get("current_city",stored_city))).size()-1))
 	expanded = van and bool(d.get("expanded",false))
 	branch = expanded and bool(d.get("branch",false))
 	away_jobs = maxi(0,int(d.get("away_jobs",0))) if expanded else 0
@@ -1490,6 +1558,7 @@ func restore(d: Dictionary) -> void:
 		if saved is Array and saved.size() == progress.size():
 			for i in range(progress.size()): progress[i] = clampf(float(saved[i]),0,1)
 
+	restore_economy(d.get("economy",{}))
 	if version >= 10:
 		restore_equipment(d.get("equipment",{}))
 		local_rep = maxi(0,int(d.get("local_rep",0)))
@@ -1512,3 +1581,229 @@ func restore(d: Dictionary) -> void:
 			if branch and not active:
 				restore_equipment({})
 				completed.clear()
+
+# ---------------- v0.20: ekonomia tycoona ----------------
+# Tydzień gry = 8 rotacji ofert (ok. 8,5 minuty). Na koniec tygodnia firma płaci
+# pensje, leasing aut, czynsz baz i ratę kredytu. Raport pokazuje 8 ostatnich tygodni.
+const WEEK := 8.0*WINDOW
+const WAGE := 220
+const WAGE_PER_LEVEL := 45
+const VAN_LEASE := [0,80,110,150,200]
+const RENT_HOME := 120
+const RENT_BRANCH := 180
+const HISTORY_WEEKS := 8
+const LOANS := [[3000,10],[8000,12],[20000,16]]
+const LOAN_INTEREST := 0.18
+const OVERDRAFT_INTEREST := 0.30
+const TRAIN_COST := 400
+const WORKER_MAX_LEVEL := 5
+const FIRST_NAMES := ["Marek","Kasia","Tomek","Ola","Bartek","Ewa","Piotr","Magda","Kuba","Ania","Rafał","Iza","Paweł","Gosia","Darek","Zuza","Wojtek","Basia"]
+const EVENTS := [
+	{"id":"calm","name":"Spokojny tydzień","desc":"Bez niespodzianek."},
+	{"id":"winter","name":"Mróz","desc":"Dachy i budowy idą o 40% wolniej.","slow":1.4,"trades":[3,4]},
+	{"id":"boom","name":"Boom remontowy","desc":"Nowe zlecenia płacą o 12% więcej.","pay":1.12},
+	{"id":"prices","name":"Drożeją materiały","desc":"Materiały do nowych zleceń +15%.","materials":1.15},
+	{"id":"sale","name":"Promocja w hurtowni","desc":"Materiały do nowych zleceń −10%.","materials":0.90},
+	{"id":"grant","name":"Ulga dla firm","desc":"Zwrot 300 zł na konto.","cash":300},
+	{"id":"claim","name":"Reklamacja","desc":"Klient zgłosił usterkę. Poprawka kosztuje 250 zł.","cash":-250},
+	{"id":"rain","name":"Deszczowy tydzień","desc":"Malowanie schnie wolniej: +20% czasu.","slow":1.2,"trades":[0]},
+]
+var week_done := -1
+var week_stats: Dictionary = {}
+var week_history: Array = []
+var loan_left := 0
+var loan_rate := 0
+var event_id := "calm"
+var ratings: Array = []
+var last_rating := 0
+var workers: Array = []
+
+func current_week() -> int: return floori(market_time/WEEK)
+func week_seconds_left() -> int: return maxi(0,ceili(float(current_week()+1)*WEEK-market_time))
+
+func event() -> Dictionary:
+	for e in EVENTS:
+		if e.id == event_id: return e
+	return EVENTS[0]
+
+func event_pay() -> float: return float(event().get("pay",1.0))
+func event_materials() -> float: return float(event().get("materials",1.0))
+func event_slow(trade: int) -> float:
+	var e := event()
+	return float(e.get("slow",1.0)) if trade in e.get("trades",[]) else 1.0
+
+func new_week_stats() -> Dictionary:
+	return {"week":current_week(),"start_cash":cash,"income":0,"materials":0,"fixed":0,"events":0,"jobs":0,"event":event_id}
+
+func ledger(kind: String, amount: int) -> void:
+	if week_stats.is_empty(): week_stats = new_week_stats()
+	week_stats[kind] = int(week_stats.get(kind,0)) + amount
+
+func other_base_equipment() -> Dictionary:
+	if not branch: return {}
+	return city_records.get(str(other_city()),{}).get("equipment",{})
+
+func all_workers() -> Array:
+	var out: Array = workers.duplicate()
+	if branch:
+		for w in other_base_equipment().get("workers",[]): out.append(w)
+	return out
+
+func weekly_costs() -> Dictionary:
+	var wages := 0
+	for w in all_workers(): wages += WAGE + WAGE_PER_LEVEL*(int(w.get("level",1))-1)
+	var lease := int(VAN_LEASE[clampi(home_van_level,0,4)]) + (int(VAN_LEASE[clampi(branch_van_level,0,4)]) if branch else 0)
+	var rent := RENT_HOME + (RENT_BRANCH if branch else 0)
+	var loan := mini(loan_rate,loan_left)
+	return {"wages":wages,"lease":lease,"rent":rent,"loan":loan,"total":wages+lease+rent+loan}
+
+func close_week() -> void:
+	var costs := weekly_costs()
+	cash -= int(costs.total)
+	loan_left = maxi(0,loan_left-int(costs.loan))
+	if loan_left == 0: loan_rate = 0
+	ledger("fixed",int(costs.total))
+	if cash < 0:
+		# Debet: bank automatycznie dopisuje drogi kredyt, żeby firma mogła dalej działać.
+		var need := ceili(float(-cash+RESERVE)/500.0)*500
+		cash += need
+		loan_left += roundi(need*(1.0+OVERDRAFT_INTEREST))
+		loan_rate = maxi(loan_rate,ceili(float(loan_left)/8.0))
+		branch_events.append("Bank: debet %d zł, spłata w ratach" % need)
+	week_stats["end_cash"] = cash
+	week_stats["costs"] = costs
+	week_history.append(week_stats.duplicate(true))
+	while week_history.size() > HISTORY_WEEKS: week_history.pop_front()
+	var profit := cash - int(week_stats.get("start_cash",cash))
+	branch_events.append("Tydzień zamknięty: %s%d zł" % ["+" if profit >= 0 else "",profit])
+
+func start_week(week: int) -> void:
+	var rng := wave_rng(week,7700)
+	var pool := EVENTS.duplicate()
+	if average_rating() >= 4.2: pool = pool.filter(func(e): return e.id != "claim")
+	var e: Dictionary = pool[rng.randi_range(0,pool.size()-1)] if rng.randi_range(1,100) <= 70 else EVENTS[0]
+	event_id = e.id
+	week_stats = new_week_stats()
+	week_stats["week"] = week
+	if e.has("cash"):
+		cash += int(e.cash)
+		ledger("events",int(e.cash))
+	if e.id != "calm": branch_events.append("%s: %s" % [e.name,e.desc])
+	detail_cache.clear()
+
+func process_weeks() -> bool:
+	var now := current_week()
+	if week_done < 0:
+		week_done = now
+		if week_stats.is_empty(): week_stats = new_week_stats()
+		return false
+	if now <= week_done: return false
+	# Po długiej przerwie liczymy najwyżej dwa tygodnie kosztów.
+	var closes := mini(2,now-week_done)
+	for i in range(closes): close_week()
+	week_done = now
+	start_week(now)
+	return true
+
+func take_loan(i: int) -> bool:
+	if i < 0 or i >= LOANS.size() or loan_left > 0 or reputation < 5*(i+1): return false
+	var amount := int(LOANS[i][0])
+	cash += amount
+	loan_left = roundi(amount*(1.0+LOAN_INTEREST))
+	loan_rate = ceili(float(loan_left)/float(LOANS[i][1]))
+	ledger("events",amount)
+	return true
+
+func repay_loan() -> bool:
+	if loan_left <= 0 or cash < loan_left: return false
+	cash -= loan_left
+	ledger("events",-loan_left)
+	loan_left = 0
+	loan_rate = 0
+	return true
+
+func new_worker(seed_value: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	return {"name":FIRST_NAMES[rng.randi_range(0,FIRST_NAMES.size()-1)],"speed":rng.randi_range(2,5),"quality":rng.randi_range(1,5),"level":1}
+
+func sync_workers() -> void:
+	while workers.size() < staffed(): workers.append(new_worker(career_seed+workers.size()*97+city_id*13))
+	while workers.size() > staffed(): workers.pop_back()
+
+func worker_speed(w: Dictionary) -> float:
+	return (0.7+0.1*int(w.get("speed",3)))*(1.0+0.08*(int(w.get("level",1))-1))
+
+func worker_quality(w: Dictionary) -> float:
+	return clampf(float(w.get("quality",3))+0.3*(int(w.get("level",1))-1),1.0,6.0)
+
+func crew_speed() -> float:
+	sync_workers()
+	if workers.is_empty(): return 1.0
+	var total := 0.0
+	for w in workers: total += worker_speed(w)
+	return total/workers.size()
+
+func crew_quality() -> float:
+	sync_workers()
+	if workers.is_empty(): return 3.0
+	var total := 0.0
+	for w in workers: total += worker_quality(w)
+	return total/workers.size()
+
+func train_cost(i: int) -> int:
+	if i < 0 or i >= workers.size(): return 0
+	return TRAIN_COST*int(workers[i].get("level",1))
+
+func train_worker(i: int) -> bool:
+	sync_workers()
+	if i < 0 or i >= workers.size() or int(workers[i].level) >= WORKER_MAX_LEVEL or not can_spend(train_cost(i)): return false
+	cash -= train_cost(i)
+	workers[i]["level"] = int(workers[i].level)+1
+	return true
+
+func average_rating() -> float:
+	if ratings.is_empty(): return 3.5
+	var total := 0.0
+	for r in ratings: total += float(r)
+	return total/ratings.size()
+
+func rating_pay() -> float:
+	return clampf(1.0+(average_rating()-3.5)*0.07,0.9,1.1)
+
+func rate_job(quote: Dictionary, crew_helped: bool) -> int:
+	var rng := wave_rng(jobs_done+market_wave*7,9100)
+	var tools := 0.0
+	var count := 0
+	for i in range(quote.get("tasks",[]).size()):
+		var t := task_tool(i)
+		if t >= 0:
+			tools += tool_level(t)
+			count += 1
+	var score := 3.0 + (tools/maxi(1,count)-1.0)*0.45 + rng.randf_range(-0.7,0.7)
+	if crew_helped: score += (crew_quality()-3.0)*0.35
+	return clampi(roundi(score),1,5)
+
+func record_rating(stars: int) -> void:
+	last_rating = stars
+	ratings.append(stars)
+	while ratings.size() > 20: ratings.pop_front()
+
+func economy_record() -> Dictionary:
+	return {"week_done":week_done,"week_stats":week_stats.duplicate(true),"week_history":week_history.duplicate(true),
+		"loan_left":loan_left,"loan_rate":loan_rate,"event_id":event_id,"ratings":ratings.duplicate(),"last_rating":last_rating}
+
+func restore_economy(e: Variant) -> void:
+	if not e is Dictionary: e = {}
+	week_done = int(e.get("week_done",-1))
+	var ws: Variant = e.get("week_stats",{})
+	week_stats = ws.duplicate(true) if ws is Dictionary else {}
+	week_history.clear()
+	for w in e.get("week_history",[]):
+		if w is Dictionary: week_history.append(w.duplicate(true))
+	loan_left = maxi(0,int(e.get("loan_left",0)))
+	loan_rate = maxi(0,int(e.get("loan_rate",0)))
+	event_id = str(e.get("event_id","calm"))
+	ratings.clear()
+	for r in e.get("ratings",[]): ratings.append(clampi(int(r),1,5))
+	last_rating = clampi(int(e.get("last_rating",0)),0,5)

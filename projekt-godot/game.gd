@@ -73,6 +73,13 @@ var crew_task := -1
 var wanted_task := -1
 var toast := ""
 var toast_t := 0.0
+# v0.20: animacja monet i dźwięki (generowane w kodzie, bez plików audio).
+var coin_t := 0.0
+var coin_amount := 0
+var coin_seed := 0
+var sfx: AudioStreamPlayer
+var sfx_coin: AudioStreamWAV
+var sfx_click: AudioStreamWAV
 var branch_toast := ""
 var branch_toast_t := 0.0
 var last_branch_tick := -1
@@ -85,7 +92,61 @@ var hits: Array = []
 var font: Font = preload("res://art/UI-Regular.ttf")
 var qa := false
 
+func tone(notes: Array, length: float, volume := 0.35) -> AudioStreamWAV:
+	var rate := 22050
+	var data := PackedByteArray()
+	var per := int(rate*length)
+	for n in notes:
+		for i in range(per):
+			var t := float(i)/rate
+			var env := exp(-t*7.0)*minf(1.0,t*200.0)
+			var v := sin(TAU*float(n)*t)*0.7 + sin(TAU*float(n)*2.0*t)*0.2
+			var sample := clampi(int(v*env*volume*32767.0),-32768,32767)
+			data.append(sample & 0xff)
+			data.append((sample >> 8) & 0xff)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.data = data
+	return wav
+
+func setup_audio() -> void:
+	sfx = AudioStreamPlayer.new()
+	add_child(sfx)
+	sfx_coin = tone([1318.5,1760.0,2093.0],0.11)
+	sfx_click = tone([880.0],0.035,0.18)
+
+func play(stream: AudioStream) -> void:
+	if sfx == null or stream == null or qa: return
+	sfx.stream = stream
+	sfx.play()
+
+func coin_burst(amount: int) -> void:
+	coin_amount = amount
+	coin_t = 1.6
+	coin_seed += 1
+	play(sfx_coin)
+
+func draw_coin_fx() -> void:
+	if coin_t <= 0.0: return
+	var k := 1.0-coin_t/1.6
+	var rng := RandomNumberGenerator.new()
+	rng.seed = coin_seed
+	var target := Vector2(44,108)
+	for i in range(14):
+		var start := Vector2(240+rng.randf_range(-120,120),470+rng.randf_range(-90,60))
+		var delay := rng.randf_range(0.0,0.35)
+		var f := clampf((k-delay)/0.65,0.0,1.0)
+		if f <= 0.0 or f >= 1.0: continue
+		var mid := (start+target)/2.0 + Vector2(rng.randf_range(-80,80),-160)
+		var p := start.lerp(mid,f).lerp(mid.lerp(target,f),f)
+		draw_circle(p,7.0,GOLD,true,-1,true)
+		draw_arc(p,4.5,0,TAU,16,Color("#b7791f"),1.2,true)
+	var a := clampf(coin_t/0.6,0.0,1.0)
+	center_bold(240,420-k*60,"+%d zł" % coin_amount,34,Color(GOLD.r,GOLD.g,GOLD.b,a))
+
 func _ready() -> void:
+	setup_audio()
 	qa = "--qa-shot" in OS.get_cmdline_user_args() or "--qa-input" in OS.get_cmdline_user_args()
 	setup_name_field()
 	update_layout()
@@ -276,6 +337,9 @@ func _process(delta: float) -> void:
 			save_t = 0
 			save_game()
 	toast_t = maxf(0.0,toast_t - delta)
+	if coin_t > 0.0:
+		coin_t = maxf(0.0,coin_t-delta)
+		queue_redraw()
 	branch_toast_t = maxf(0,branch_toast_t-delta)
 	if has_career and paused_at <= 0 and screen not in ["profile","company_input","reset"]:
 		var second := floori(state.market_time)
@@ -387,6 +451,19 @@ func dispatch(action: String, id := -1) -> void:
 			if state.equip_crew():
 				save_game()
 				say("Pomocnik ma już własny zestaw.")
+		"train":
+			if state.train_worker(id):
+				save_game()
+				say("%s: poziom %d. Pracuje szybciej i lepiej." % [String(state.workers[id].name),int(state.workers[id].level)])
+		"take_loan":
+			if state.take_loan(id):
+				save_game()
+				coin_burst(State.LOANS[id][0])
+				say("Bank wypłacił %d zł." % State.LOANS[id][0])
+		"repay_loan":
+			if state.repay_loan():
+				save_game()
+				say("Kredyt spłacony.")
 		"crew_pro":
 			if state.upgrade_crew():
 				save_game()
@@ -438,6 +515,7 @@ func dispatch(action: String, id := -1) -> void:
 			if not state.ready_to_invoice(): return
 			finished_name = state.details(state.job).name
 			payout = state.invoice()
+			coin_burst(payout)
 			receipt_referral = state.last_new_referral
 			screen = "receipt"
 			save_game()
@@ -515,7 +593,7 @@ func dispatch(action: String, id := -1) -> void:
 		"base":
 			base_tab = 0
 			screen = "base"
-		"base_tab": base_tab = clampi(id,0,4)
+		"base_tab": base_tab = clampi(id,0,5)
 		"van", "van_upgrade", "wholesale", "expansion", "branch", "visit":
 			business_action(action,id)
 		"tools": screen = "tools"
@@ -583,8 +661,8 @@ func business_action(action: String,id: int) -> void:
 			changed = state.upgrade_van()
 			result = "Dostawczak: poziom %d/%d." % [state.van_level(),State.VAN_MAX_LEVEL]
 		"wholesale":
-			changed = state.buy_wholesale(id)
-			if id >= 1 and id <= State.WHOLESALE_MAX: result = "Hurtownia: rabat %d%% od następnej pracy." % State.WHOLESALE_RATES[id]
+			changed = state.buy_wholesale(id % 10,id / 10)
+			if changed: result = "%s: rabat %d%% od następnej pracy." % [String(state.supplier_list()[state.supplier].name),state.wholesale_rate()]
 		"expansion":
 			changed = state.unlock_expansion()
 			result = "Nowe miasto jest otwarte dla firmy."
@@ -627,6 +705,7 @@ func point(v: Vector2) -> void:
 	for j in range(hits.size()-1,-1,-1):
 		var h: Array = hits[j]
 		if h[0].has_point(v):
+			play(sfx_click)
 			dispatch(h[1],h[2])
 			return
 	if screen == "city" and not sheet_mode.is_empty() and not sheet_area.has_point(v):
@@ -806,6 +885,7 @@ func _draw() -> void:
 			box(Rect2(p-Vector2(214,16),Vector2(428,38)),Color("#182735ec"),12)
 			center_bold(p.x,p.y+9,line,14,MINT)
 		draw_branch_notice(map_view.size.x,145)
+		draw_coin_fx()
 		return
 	draw_texture_rect(BACKDROP,Rect2(Vector2.ZERO,SCREEN),false)
 	box(Rect2(24,23,49,49),Color("#345568"),14,Color("#527286"))
@@ -837,6 +917,7 @@ func _draw() -> void:
 		center(240,809,toast,15)
 
 	draw_branch_notice(480,140)
+	draw_coin_fx()
 
 func draw_branch_notice(w: float, y: float) -> void:
 	if branch_toast_t <= 0: return
@@ -1261,6 +1342,9 @@ func draw_receipt() -> void:
 	var travel := "  ·  Dojazd: %d zł" % state.last_travel if state.last_travel > 0 else ""
 	txt(45,384,"Materiały: %d zł%s" % [state.last_material,travel],16,MUTED)
 	strong(45,412,"Zarobek po kosztach: %d zł" % net,16,MINT)
+	if state.last_rating > 0:
+		draw_stars(318,318,state.last_rating,18)
+		txt(318,348,"Ocena klienta",12,MUTED)
 	button(Rect2(45,439,390,55),"Wróć na mapę","city")
 	if state.is_referral(receipt_referral):
 		box(Rect2(24,544,432,156),PANEL,18,Color("#d5b9ff"))
@@ -1819,14 +1903,15 @@ func draw_base() -> void:
 	if state.expanded:
 		var other: int = state.other_city()
 		button(Rect2(272,156,184,45),"Przełącz: " + Cities.name_for(other),"base_visit",other,MINT,not state.can_visit(other),14)
-	for i in range(5):
-		button(Rect2(24+87*i,211,84,42),["Ekipa","Garaż","Hurtownie","Ekspansja","Dzielnice"][i],"base_tab",i,MINT if i == base_tab else PANEL2,false,13)
+	for i in range(6):
+		button(Rect2(24+72.5*i,211,69,42),["Ekipa","Garaż","Hurtow.","Ekspans.","Dzielnice","Finanse"][i],"base_tab",i,MINT if i == base_tab else PANEL2,false,11)
 	match base_tab:
 		0: draw_base_crew()
 		1: draw_garage()
 		2: draw_suppliers()
 		3: draw_expansion()
 		4: draw_districts()
+		5: draw_finance()
 	button(Rect2(24,719,432,51),"Wróć na mapę","city",-1,PANEL2)
 
 func draw_base_crew() -> void:
@@ -1845,9 +1930,88 @@ func draw_base_crew() -> void:
 	else:
 		txt(43,336,"Zatrudnij pomocnika. Wymaga 5 reputacji.",16,MUTED)
 		button(Rect2(43,366,394,44),"Zatrudnij  /  %d zł" % State.HIRE_COST,"hire",-1,MINT,not state.can_spend(State.HIRE_COST) or state.reputation < State.HIRE_MIN_REP)
-	box(Rect2(24,451,432,117),PANEL,17)
-	eyebrow(43,480,"RYNEK LOKALNY")
-	button(Rect2(43,499,394,44),"Dzielnice · %d/%d otwartych" % [state.unlocked.size(),state.zone_count()],"base_tab",4,MINT,false,16)
+	draw_workers()
+
+func dots(x: float, y: float, value: int, color: Color) -> void:
+	for i in range(5):
+		draw_circle(Vector2(x+i*9,y),3.2,color if i < value else Color(1,1,1,.14))
+
+func draw_workers() -> void:
+	state.sync_workers()
+	var list: Array = state.workers
+	box(Rect2(24,447,432,265),PANEL,17)
+	eyebrow(43,474,"PRACOWNICY  /  PENSJA %d ZŁ TYGODNIOWO + 45 ZŁ ZA POZIOM" % State.WAGE)
+	if list.is_empty():
+		txt(43,505,"Nikogo jeszcze nie zatrudniasz.",15,MUTED)
+		txt(43,530,"Każdy pracownik ma swoją szybkość i jakość pracy.",14,MUTED)
+		return
+	for i in range(list.size()):
+		var w: Dictionary = list[i]
+		var y := 486.0 + i*37.0
+		strong(43,y+15,String(w.name),15)
+		txt(43,y+31,"poz. %d" % int(w.level),11,MINT)
+		txt(118,y+14,"szybkość",11,MUTED)
+		dots(124,y+25,int(w.speed),GOLD)
+		txt(186,y+14,"jakość",11,MUTED)
+		dots(190,y+25,int(w.quality),MINT)
+		var maxed: bool = int(w.level) >= State.WORKER_MAX_LEVEL
+		button(Rect2(300,y+2,137,31),"Maks. poziom" if maxed else "Szkolenie · %d zł" % state.train_cost(i),"train",i,GOLD,maxed or not state.can_spend(state.train_cost(i)),11)
+
+func draw_finance() -> void:
+	var costs: Dictionary = state.weekly_costs()
+	var e: Dictionary = state.event()
+	var left: int = state.week_seconds_left()
+	box(Rect2(24,262,432,118),PANEL,16)
+	eyebrow(41,287,"TYDZIEŃ %d  /  ROZLICZENIE ZA %d:%02d" % [state.current_week()+1,left/60,left%60])
+	strong(41,316,String(e.name),19,GOLD if e.id != "calm" else TEXT)
+	txt(41,338,String(e.desc),13,MUTED)
+	txt(41,364,"Koszty stałe: pensje %d · leasing %d · czynsz %d · kredyt %d = %d zł" % [costs.wages,costs.lease,costs.rent,costs.loan,costs.total],11,MUTED)
+	# Wykres zysku z ostatnich tygodni (zielone = zysk, czerwone = strata).
+	box(Rect2(24,388,432,170),PANEL,16)
+	eyebrow(41,412,"ZYSK TYGODNIOWO")
+	var weeks: Array = state.week_history.duplicate()
+	var live: Dictionary = state.week_stats.duplicate()
+	live["end_cash"] = state.cash
+	weeks.append(live)
+	var values: Array = []
+	for w in weeks: values.append(int(w.get("end_cash",0))-int(w.get("start_cash",0)))
+	var top := 1.0
+	for v in values: top = maxf(top,absf(float(v)))
+	var base_y := 486.0
+	draw_line(Vector2(41,base_y),Vector2(439,base_y),Color(1,1,1,.18),1)
+	var bar_w := 398.0/maxf(1.0,values.size())
+	for i in range(values.size()):
+		var v: int = values[i]
+		var h := 58.0*absf(float(v))/top
+		var x := 41.0+i*bar_w+4.0
+		var r := Rect2(x,base_y-h if v >= 0 else base_y,bar_w-8.0,maxf(2.0,h))
+		box(r,(MINT if v >= 0 else Color("#f87171")).darkened(0.0 if i == values.size()-1 else 0.25),4)
+		center(x+(bar_w-8.0)/2.0,552,("teraz" if i == values.size()-1 else "t%d" % (int(weeks[i].get("week",0))+1)),10,MUTED)
+		center(x+(bar_w-8.0)/2.0,(base_y-h-4 if v >= 0 else base_y+h+12),"%+d" % v,10,TEXT)
+	box(Rect2(24,566,432,146),PANEL,16)
+	var stars: float = state.average_rating()
+	eyebrow(41,590,"OPINIE KLIENTÓW  /  STAWKI %+d%%" % roundi((state.rating_pay()-1.0)*100.0))
+	draw_stars(41,612,stars,15)
+	txt(140,617,"%.1f · %d ocen" % [stars,state.ratings.size()],13,MUTED)
+	if state.loan_left > 0:
+		txt(41,648,"Kredyt: zostało %d zł, rata %d zł na tydzień." % [state.loan_left,state.loan_rate],13,GOLD)
+		button(Rect2(41,660,398,40),"Spłać całość · %d zł" % state.loan_left,"repay_loan",-1,GOLD,state.cash < state.loan_left,13)
+	else:
+		txt(41,646,"Kredyt w banku: koszt 18%, spłata w tygodniowych ratach.",12,MUTED)
+		for i in range(State.LOANS.size()):
+			var amount: int = State.LOANS[i][0]
+			button(Rect2(41+i*134,658,126,42),"%d zł" % amount,"take_loan",i,PANEL2,state.reputation < 5*(i+1),13)
+
+func draw_stars(x: float, y: float, value: float, size: float) -> void:
+	for i in range(5):
+		var c := Vector2(x+i*(size+4)+size/2,y)
+		var pts := PackedVector2Array()
+		for k in range(10):
+			var r := size/2.0 if k % 2 == 0 else size/4.6
+			var a := -PI/2 + k*PI/5
+			pts.append(c+Vector2(cos(a),sin(a))*r)
+		var fill := GOLD if value >= i+0.75 else (GOLD.darkened(0.45) if value >= i+0.25 else Color(1,1,1,.16))
+		draw_colored_polygon(pts,fill)
 
 func draw_districts() -> void:
 	var count: int = state.zone_count()
@@ -1891,15 +2055,34 @@ func draw_garage() -> void:
 		button(Rect2(43,448,394,48),"Najwyższy poziom","",-1,PANEL2,true,16)
 
 func draw_suppliers() -> void:
-	for level in range(1,State.WHOLESALE_MAX+1):
-		var y: float = 272.0 + (level-1)*111.0
-		box(Rect2(24,y,432,103),PANEL,16)
-		eyebrow(41,y+25,"KONTRAKT %d/%d  /  HURTOWNIA" % [level,State.WHOLESALE_MAX])
-		strong(41,y+56,"−%d%% na materiały" % State.WHOLESALE_RATES[level],20)
-		var status := "Aktywny w obu miastach" if state.wholesale == level else ("Zastąpiony wyższym rabatem" if state.wholesale > level else "%d reputacji%s" % [State.WHOLESALE_REP[level]," i poprzedni kontrakt" if level >= 2 else ""])
-		txt(41,y+84,status,13,MINT if state.wholesale >= level else MUTED)
-		var label := "Podpisano" if state.wholesale >= level else "Podpisz · %d zł" % State.WHOLESALE_FEES[level]
-		button(Rect2(285,y+30,157,44),label,"wholesale",level,GOLD,not state.wholesale_eligible(level),13)
+	var list: Array = state.supplier_list()
+	var h := 440.0 if list.size() == 1 else 214.0
+	for sup in range(list.size()):
+		var info: Dictionary = list[sup]
+		var y: float = 266.0 + sup*(h+8.0)
+		var mine: bool = state.supplier == sup and state.wholesale > 0
+		box(Rect2(24,y,432,h),PANEL,18,MINT if mine else Color.TRANSPARENT,2)
+		eyebrow(41,y+27,"HURTOWNIA  /  " + ("TWÓJ KONTRAKT" if mine else String(info.note).to_upper()))
+		strong(41,y+60,String(info.name),20)
+		var level: int = state.wholesale if mine else 0
+		var rates := ""
+		for l in range(1,State.WHOLESALE_MAX+1): rates += ("  " if l > 1 else "") + ("[%d%%]" if l == level else "%d%%") % int(info.rates[l])
+		txt(41,y+88,"Kontrakt %d/%d  ·  rabaty: %s" % [level,State.WHOLESALE_MAX,rates],13,MINT if mine else MUTED)
+		var next: int = level+1 if mine else 1
+		if next > State.WHOLESALE_MAX:
+			txt(41,y+116,"Najlepszy możliwy kontrakt.",14,MINT)
+			continue
+		var need := "Poziom %d: −%d%% · %d rep" % [next,int(info.rates[next]),State.WHOLESALE_REP[next]]
+		if State.WHOLESALE_STAFF[next] > 0: need += " · %d os. w ekipach" % State.WHOLESALE_STAFF[next]
+		txt(41,y+116,need,13,MUTED)
+		var block: String = state.wholesale_block(next,sup)
+		if not block.is_empty(): txt(41,y+138,block,12,GOLD)
+		elif not mine and state.wholesale > 0: txt(41,y+138,"Zmiana hurtowni zastąpi obecny kontrakt.",12,GOLD)
+		var label := ("Podpisz" if next == 1 else "Lepszy kontrakt") + " · %d zł" % int(info.fees[next])
+		button(Rect2(41,y+h-62,398,44),label,"wholesale",sup*10+next,GOLD,not block.is_empty(),15)
+	if list.size() == 1:
+		txt(41,266+300,"W małym mieście jest jedna hurtownia.",14,MUTED)
+		txt(41,266+324,"Rozbudowuj ekipy, by negocjować lepsze ceny.",14,MUTED)
 
 func draw_expansion() -> void:
 	var target: int = state.expansion_city()

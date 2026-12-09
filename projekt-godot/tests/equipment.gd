@@ -42,7 +42,7 @@ func verify_state() -> void:
 	s.open_job(id,q)
 	check(s.crew_can_do(0) and not s.crew_can_do(1),"floor uses shared saw; paint needs own kit")
 	s.step(1,-1,0)
-	check(is_equal_approx(s.progress[0],.08/State.WORK_TIME_SCALE),"helper can do floors alone")
+	check(is_equal_approx(s.progress[0],.08/State.WORK_TIME_SCALE*s.crew_speed()),"helper can do floors alone")
 	s.progress[0] = 0.0
 	s.step(1,0,-1)
 	var solo := s.progress[0]
