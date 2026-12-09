@@ -84,7 +84,16 @@ const KIT_COST = 680
 const CREW_PRO_COST = 950
 const CREW_KIT_MAX := 4
 const CREW_KIT_COSTS := [0,0,CREW_PRO_COST,1700,2700]
-const STAFF_MAX := 6
+const STAFF_MAX := 12
+# v0.22: druga i trzecia ekipa w jednej bazie (co 6 osób), więcej ludzi w siedzibie,
+# kolejne oddziały w innych miastach i tryb prezesa (same ekipy w siedzibie).
+const CREW_SPLIT := 6
+const SIDE_CREW_SIZE := 3
+const HOME_STAFF_EARLY := 3
+const MORE_BRANCH_COST := 6500
+const MORE_BRANCH_REP := 120
+const BOSS_REP := 300
+const BOSS_BRANCHES := 3
 const TOOL_MAX_LEVEL := 4
 const TOOL_SPEEDS := [1.0,1.0,1.45,1.75,2.10]
 var city_id := 0
@@ -92,6 +101,10 @@ var home_city := 0
 var van := false
 var home_van_level := 0
 var branch_van_level := 0
+var extra_branches: Array[int] = []
+var branch_vans: Dictionary = {}
+var side_crews: Array = []
+var boss_on := false
 var legacy_districts := false
 var wholesale := 0
 # Hurtownia, z którą firma ma kontrakt w bieżącym mieście; legacy_wholesale to dawny wspólny kontrakt.
@@ -178,9 +191,68 @@ func expansion_city() -> int:
 func other_city() -> int:
 	return home_city if away() else expansion_city()
 
+func branch_cities() -> Array[int]:
+	var out: Array[int] = []
+	if branch: out.append(expansion_city())
+	for c in extra_branches:
+		if c not in out and c != home_city: out.append(c)
+	return out
+
+func base_cities() -> Array[int]:
+	var out: Array[int] = [home_city]
+	out.append_array(branch_cities())
+	return out
+
+func other_bases() -> Array[int]:
+	var out: Array[int] = []
+	for c in base_cities():
+		if c != city_id: out.append(c)
+	return out
+
+func city_van_level(c: int) -> int:
+	if c == home_city: return maxi(home_van_level,int(van))
+	if c == expansion_city(): return branch_van_level
+	return int(branch_vans.get(str(c),0))
+
+func set_van_level(level: int) -> void:
+	if not away():
+		home_van_level = level
+		van = true
+	elif city_id == expansion_city(): branch_van_level = level
+	else: branch_vans[str(city_id)] = level
+
 func van_level() -> int:
-	if away() and branch: return branch_van_level
+	if away() and branch: return city_van_level(city_id)
 	return maxi(home_van_level,int(van))
+
+func more_branch_options() -> Array[int]:
+	var out: Array[int] = []
+	if not branch: return out
+	for c in range(Cities.PLAYABLE.size()):
+		if c != home_city and c not in branch_cities(): out.append(c)
+	return out
+
+func more_branch_block(c: int) -> String:
+	if c not in more_branch_options(): return "Niedostępne."
+	if reputation < MORE_BRANCH_REP: return "Wymaga %d reputacji." % MORE_BRANCH_REP
+	if not can_spend(MORE_BRANCH_COST): return "Za mało gotówki."
+	return ""
+
+func buy_more_branch(c: int) -> bool:
+	if not more_branch_block(c).is_empty(): return false
+	cash -= MORE_BRANCH_COST
+	extra_branches.append(c)
+	branch_events.append("Nowy oddział: %s" % Cities.name_for(c))
+	return true
+
+func boss_needed_branches() -> int:
+	return mini(BOSS_BRANCHES,Cities.PLAYABLE.size()-1)
+
+func boss_unlocked() -> bool:
+	return branch_cities().size() >= boss_needed_branches() and reputation >= BOSS_REP
+
+func boss_here() -> bool:
+	return boss_on and boss_unlocked() and not away()
 
 func van_eligible() -> bool:
 	return (not away() or branch) and van_level() == 0 and reputation >= VAN_REP and can_spend(VAN_COST)
@@ -188,10 +260,7 @@ func van_eligible() -> bool:
 func buy_van() -> bool:
 	if not van_eligible(): return false
 	cash -= VAN_COST
-	if away(): branch_van_level = 1
-	else:
-		home_van_level = 1
-		van = true
+	set_van_level(1)
 	return true
 
 func van_upgrade_eligible() -> bool:
@@ -201,8 +270,7 @@ func upgrade_van() -> bool:
 	if not van_upgrade_eligible(): return false
 	var next := van_level()+1
 	cash -= van_upgrade_cost()
-	if away(): branch_van_level = next
-	else: home_van_level = next
+	set_van_level(next)
 	return true
 
 func van_upgrade_cost() -> int:
@@ -227,8 +295,9 @@ func wholesale_rate() -> int:
 func company_staff() -> int:
 	var total := staffed()
 	if branch:
-		var other: Dictionary = city_records.get(str(other_city()),{}).get("equipment",{})
-		total += int(other.get("staff",0))
+		for c in other_bases():
+			var other: Dictionary = city_records.get(str(c),{}).get("equipment",{})
+			total += int(other.get("staff",0))
 	return total
 
 func wholesale_block(level: int, sup := -1) -> String:
@@ -343,7 +412,7 @@ func restore_equipment(e: Dictionary) -> void:
 	sync_workers()
 
 func can_visit(id: int) -> bool:
-	return id != city_id and (id == home_city or (expanded and id == expansion_city())) and (not active or (branch and crew_until >= 0.0))
+	return id != city_id and (id == home_city or (expanded and id == expansion_city()) or id in extra_branches) and (not active or (branch and crew_until >= 0.0))
 
 func visit_city(id: int) -> bool:
 	if not can_visit(id): return false
@@ -423,7 +492,7 @@ func send_crew() -> bool:
 		seconds += (1.0-progress[i])*float(task[2])*WORK_TIME_SCALE / (.8*tool_speed(task_tool(i)))
 	seconds *= float(VAN_CREW_FACTORS[van_level()])
 	seconds *= event_slow(int(original_details.get("trade",0)))/crew_speed()
-	crew_until = market_time + maxf(4.0*WORK_TIME_SCALE,seconds/(1.0+.35*(staffed()-1)))
+	crew_until = market_time + maxf(4.0*WORK_TIME_SCALE,seconds/(1.0+.35*(main_crew_size()-1)))
 	branch_events.append("%s: ekipa zaczęła zlecenie" % Cities.name_for(city_id))
 	return true
 
@@ -490,20 +559,25 @@ func tick_branches(allow_auto := true, allow_here_auto := true) -> bool:
 	if settle_crew(): changed = true
 	if not branch: return changed
 	if allow_auto and allow_here_auto and try_auto(): changed = true
+	if allow_auto and boss_here() and try_auto(): changed = true
+	if allow_auto and (allow_here_auto or boss_here()) and try_side_auto(): changed = true
 	var here := city_id
-	var other := other_city()
-	var stored: Dictionary = city_records.get(str(other),{})
-	var work: Dictionary = stored.get("work",{})
-	var equipment: Dictionary = stored.get("equipment",{})
-	var due := float(work.get("until",-1.0))
-	var level := clampi(int(equipment.get("auto_level",int(bool(equipment.get("auto_bought",false))))),0,AUTO_MAX_LEVEL)
-	var last_finish := float(equipment.get("auto_last_finish",-1.0))
-	var other_auto := allow_auto and work.is_empty() and level > 0 and bool(equipment.get("auto_on",false)) and (last_finish < 0.0 or market_time >= last_finish + float(AUTO_WAIT[level]))
-	if (due >= 0.0 and market_time >= due) or other_auto:
-		if switch_city(other):
-			if settle_crew(): changed = true
-			if allow_auto and try_auto(): changed = true
-			switch_city(here)
+	for other in other_bases():
+		var stored: Dictionary = city_records.get(str(other),{})
+		var work: Dictionary = stored.get("work",{})
+		var equipment: Dictionary = stored.get("equipment",{})
+		var due := float(work.get("until",-1.0))
+		var level := clampi(int(equipment.get("auto_level",int(bool(equipment.get("auto_bought",false))))),0,AUTO_MAX_LEVEL)
+		var last_finish := float(equipment.get("auto_last_finish",-1.0))
+		var other_auto := allow_auto and work.is_empty() and level > 0 and bool(equipment.get("auto_on",false)) and (last_finish < 0.0 or market_time >= last_finish + float(AUTO_WAIT[level]))
+		var side_auto := allow_auto and level > 0 and bool(equipment.get("auto_on",false)) and side_slots_free_in(other,int(equipment.get("staff",0))) > 0
+		if (due >= 0.0 and market_time >= due) or other_auto or side_auto:
+			if switch_city(other):
+				if settle_crew(): changed = true
+				if allow_auto and try_auto(): changed = true
+				if allow_auto and try_side_auto(): changed = true
+				switch_city(here)
+	if settle_side_crews(): changed = true
 	return changed
 
 func clean_scores(value: Variant) -> Dictionary:
@@ -1138,6 +1212,7 @@ func add_quote(t: int,z: int,rng: RandomNumberGenerator,selected: Array[int],sto
 		if lot_district(k) != z or k in selected or (t == 4) != is_build_site(k): continue
 		if referral_id() >= 0 and lot_for_job(referral_id()) == k: continue
 		if active and lot_for_job(job) == k: continue
+		if k in side_lots(): continue
 		var id := LOT_START + t*lot_count()+k
 		if int(last_closed.get(str(id),-1)) == market_wave: continue
 		if affordable and not missing_requirements(id).is_empty(): continue
@@ -1193,7 +1268,7 @@ func remote_travel() -> int:
 func commute_rate() -> int:
 	if not away(): return 0
 	if not branch: return remote_travel()
-	return LOCAL_TRAVEL if branch_van_level == 0 else 0
+	return LOCAL_TRAVEL if city_van_level(city_id) == 0 else 0
 
 func customer_supplies(id: int, list_cost: int) -> bool:
 	# Keeps a basic job feasible even when an old save has an empty cash reserve.
@@ -1324,12 +1399,16 @@ func open_job(id: int, quote: Dictionary = {}) -> void:
 	for _t in original_details.tasks: progress.append(0.0)
 
 func hire() -> bool:
-	if staffed() >= (STAFF_MAX if branch and away() else 1) or not can_spend(HIRE_COST) or reputation < HIRE_MIN_REP: return false
+	if staffed() >= staff_limit() or not can_spend(HIRE_COST) or reputation < HIRE_MIN_REP: return false
 	cash -= HIRE_COST
 	staff = staffed()+1
 	helper = true
 	sync_workers()
 	return true
+
+func staff_limit() -> int:
+	if away(): return STAFF_MAX if branch else 1
+	return STAFF_MAX if branch else HOME_STAFF_EARLY
 
 func upgrade() -> bool:
 	if upgraded: return upgrade_tool(0)
@@ -1463,7 +1542,7 @@ func snapshot() -> Dictionary:
 	var records := city_records.duplicate(true)
 	records[str(city_id)] = capture_city_record()
 	return {"version":SAVE_VERSION,"city_id":home_city,"current_city":city_id,"company_name":company_name,"campaign_level":campaign_level,
-		"van":van,"home_van_level":home_van_level,"branch_van_level":branch_van_level,"wholesale":wholesale,"supplier":supplier,"legacy_wholesale":legacy_wholesale,"expanded":expanded,"branch":branch,"away_jobs":away_jobs,"city_records":records,"travel_paid":travel_paid,"gear":gear.duplicate(),"pro_tools":pro_tools.duplicate(),"unlocked":unlocked.duplicate(),"material_paid":material_paid,
+		"van":van,"home_van_level":home_van_level,"branch_van_level":branch_van_level,"wholesale":wholesale,"supplier":supplier,"legacy_wholesale":legacy_wholesale,"expanded":expanded,"branch":branch,"away_jobs":away_jobs,"extra_branches":extra_branches.duplicate(),"branch_vans":branch_vans.duplicate(),"side_crews":side_crews.duplicate(true),"boss_on":boss_on,"city_records":records,"travel_paid":travel_paid,"gear":gear.duplicate(),"pro_tools":pro_tools.duplicate(),"unlocked":unlocked.duplicate(),"material_paid":material_paid,
 		"career_seed":career_seed,"market_wave":market_wave,"market_board":market_board(),"active_quote":original_details.duplicate(true) if active else {},
 		"legacy_active":legacy_active,"market_time":market_time,"saved_at":Time.get_unix_time_from_system(),"ladder":ladder,"renovation":renovation,"last_closed":last_closed.duplicate(),"jobs_done":jobs_done,"job":job,"completed":completed.duplicate(),"cash":cash,"reputation":reputation,"helper":helper,"crew_kit":crew_kit,"upgraded":upgraded,"active":active,"progress":progress.duplicate(),"parallel_time":parallel_time,"crew_until":crew_until,"local_rep":local_rep,"equipment":equipment_record(),"branch_events":branch_events.duplicate(),"economy":economy_record()}
 
@@ -1483,6 +1562,19 @@ func restore(d: Dictionary) -> void:
 	expanded = van and bool(d.get("expanded",false))
 	branch = expanded and bool(d.get("branch",false))
 	away_jobs = maxi(0,int(d.get("away_jobs",0))) if expanded else 0
+	extra_branches.clear()
+	branch_vans.clear()
+	side_crews.clear()
+	if branch:
+		for c in d.get("extra_branches",[]):
+			if Cities.valid(int(c)) and int(c) != home_city and int(c) != expansion_city() and int(c) not in extra_branches: extra_branches.append(int(c))
+		var vans: Variant = d.get("branch_vans",{})
+		if vans is Dictionary:
+			for k in vans: branch_vans[str(k)] = clampi(int(vans[k]),0,VAN_MAX_LEVEL)
+	for c in d.get("side_crews",[]):
+		if c is Dictionary and c.has("city") and c.has("id") and c.get("quote") is Dictionary:
+			side_crews.append({"city":int(c.city),"id":int(c.id),"quote":c.quote.duplicate(true),"until":float(c.get("until",0.0)),"district":int(c.get("district",0))})
+	boss_on = bool(d.get("boss_on",false))
 	var stored_records: Variant = d.get("city_records",{}) if version >= 8 else {}
 	city_records.clear()
 	if stored_records is Dictionary:
@@ -1490,8 +1582,11 @@ func restore(d: Dictionary) -> void:
 			var key := str(id)
 			var entry: Variant = stored_records.get(key,{})
 			if entry is Dictionary: city_records[key] = entry.duplicate(true)
-	if expanded and int(d.get("current_city",home_city)) == expansion_city():
+	var current := int(d.get("current_city",home_city))
+	if expanded and current == expansion_city():
 		load_city_layout(expansion_city())
+	elif current in extra_branches:
+		load_city_layout(current)
 	if version >= 6:
 		career_seed = clampi(int(d.get("career_seed", career_seed)),1,2147483648)
 	company_name = Cities.clean_name(str(d.get("company_name",DEFAULT_COMPANY)))
@@ -1666,14 +1761,16 @@ func other_base_equipment() -> Dictionary:
 func all_workers() -> Array:
 	var out: Array = workers.duplicate()
 	if branch:
-		for w in other_base_equipment().get("workers",[]): out.append(w)
+		for c in other_bases():
+			for w in city_records.get(str(c),{}).get("equipment",{}).get("workers",[]): out.append(w)
 	return out
 
 func weekly_costs() -> Dictionary:
 	var wages := 0
 	for w in all_workers(): wages += WAGE + WAGE_PER_LEVEL*(int(w.get("level",1))-1)
-	var lease := int(VAN_LEASE[clampi(home_van_level,0,4)]) + (int(VAN_LEASE[clampi(branch_van_level,0,4)]) if branch else 0)
-	var rent := RENT_HOME + (RENT_BRANCH if branch else 0)
+	var lease := int(VAN_LEASE[clampi(home_van_level,0,4)])
+	for c in branch_cities(): lease += int(VAN_LEASE[clampi(city_van_level(c),0,4)])
+	var rent := RENT_HOME + RENT_BRANCH*branch_cities().size()
 	var loan := mini(loan_rate,loan_left)
 	return {"wages":wages,"lease":lease,"rent":rent,"loan":loan,"total":wages+lease+rent+loan}
 
@@ -1918,3 +2015,113 @@ func rival_campaign(wave: int) -> void:
 	add_campaign(best_z,by,best_target,loss)
 	if best_target < 0:
 		branch_events.append("%s: kampania przeciw Tobie, %s" % [firm_name(by),"−%d REP" % loss if loss > 0 else "bez skutku"])
+
+
+# ---------------------------------------------------------------------------
+# v0.22: kolejne ekipy w jednej bazie. Co 6 osób powstaje osobna ekipa
+# (3 osoby), która sama bierze zlecenie z tablicy ofert tej bazy.
+
+func side_slots(people: int) -> int:
+	return floori(float(people)/float(CREW_SPLIT))
+
+func main_crew_size() -> int:
+	return maxi(1,staffed()-SIDE_CREW_SIZE*side_slots(staffed()))
+
+func side_busy_in(c: int) -> int:
+	var n := 0
+	for crew in side_crews:
+		if int(crew.city) == c: n += 1
+	return n
+
+func side_slots_free_in(c: int, people: int) -> int:
+	return maxi(0,side_slots(people)-side_busy_in(c))
+
+func side_lots() -> Array[int]:
+	var out: Array[int] = []
+	for crew in side_crews:
+		if int(crew.city) == city_id: out.append(lot_for_job(int(crew.id)))
+	return out
+
+func side_crews_here() -> Array:
+	var out: Array = []
+	for crew in side_crews:
+		if int(crew.city) == city_id: out.append(crew)
+	return out
+
+func side_block(id: int) -> String:
+	if away() and not branch: return "Najpierw otwórz tu oddział."
+	if side_slots(staffed()) == 0: return "Druga ekipa od %d osób w tej bazie." % CREW_SPLIT
+	if side_slots_free_in(city_id,staffed()) == 0: return "Wszystkie ekipy są zajęte."
+	if not valid_job(id) or id < LOT_START or is_referral(id) or id == job or not quote_visible(id): return "Oferta niedostępna."
+	if not missing_requirements(id).is_empty(): return "Brakuje sprzętu lub dzielnicy."
+	var quote := details(id)
+	for i in range(quote.tasks.size()):
+		if not crew_has_tool(job_task_tool(id,quote.tasks[i],i)): return "Ekipa potrzebuje zestawu fachowego."
+	if not can_spend(materials(id)): return "Za mało gotówki na materiały."
+	return ""
+
+func side_seconds(id: int, quote: Dictionary) -> float:
+	var seconds := 0.0
+	for i in range(quote.tasks.size()):
+		var task: Array = quote.tasks[i]
+		seconds += float(task[2])*WORK_TIME_SCALE/(.8*tool_speed(job_task_tool(id,task,i)))
+	seconds *= float(VAN_CREW_FACTORS[van_level()])
+	seconds *= event_slow(int(quote.get("trade",0)))/crew_speed()
+	return maxf(4.0*WORK_TIME_SCALE,seconds/(1.0+.35*(SIDE_CREW_SIZE-1)))
+
+func send_side_crew(id: int) -> bool:
+	if not side_block(id).is_empty(): return false
+	var quote := details(id).duplicate(true)
+	var cost := materials(id)
+	cash -= cost
+	ledger("materials",cost)
+	side_crews.append({"city":city_id,"id":id,"quote":quote,"until":market_time+side_seconds(id,quote),"district":district_for_job(id)})
+	market.erase(id)
+	last_closed[str(id)] = market_cycle()
+	branch_events.append("%s: kolejna ekipa ruszyła" % Cities.name_for(city_id))
+	return true
+
+func try_side_auto() -> bool:
+	if not branch or not auto_on or auto_level <= 0 or side_slots_free_in(city_id,staffed()) == 0: return false
+	var best_id := -1
+	var best_profit := 0
+	for id in offers():
+		if id == job or is_referral(id) or not side_block(id).is_empty(): continue
+		var quote := details(id)
+		if not auto_offer_allowed(id,quote): continue
+		var profit := int(quote.pay) - materials(id)
+		if profit > best_profit:
+			best_profit = profit
+			best_id = id
+	return best_id >= 0 and send_side_crew(best_id)
+
+func settle_side_crews() -> bool:
+	var changed := false
+	for crew in side_crews.duplicate():
+		if float(crew.until) > market_time: continue
+		side_crews.erase(crew)
+		var quote: Dictionary = crew.quote
+		var reward := int(quote.pay)
+		cash += reward
+		ledger("income",reward)
+		ledger("jobs",1)
+		var stars := rate_job(quote,true)
+		record_rating(stars)
+		var gain := int(quote.rep)
+		reputation += gain + (1 if stars == 5 else 0)
+		jobs_done += 1
+		var c := int(crew.city)
+		var zone := str(int(crew.district))
+		if c == city_id:
+			local_rep += gain
+			district_points[zone] = district_rep(int(zone))+gain
+		else:
+			var record: Dictionary = city_records.get(str(c),{})
+			record["local_rep"] = int(record.get("local_rep",0))+gain
+			var points: Dictionary = record.get("district_points",{})
+			points[zone] = int(points.get(zone,0))+gain
+			record["district_points"] = points
+			city_records[str(c)] = record
+		branch_events.append("%s: ekipa skończyła · +%d zł" % [Cities.name_for(c),reward])
+		changed = true
+	return changed

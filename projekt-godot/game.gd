@@ -475,6 +475,24 @@ func dispatch(action: String, id := -1) -> void:
 				return
 			if state.dispatch_crew(id):
 				dispatch("city")
+		"side_crew":
+			if not offer_sheet_is_current(id):
+				say("Oferty się zmieniły. Sprawdź warunki ponownie.")
+				sheet_mode = "board"
+				return
+			if state.send_side_crew(id):
+				save_game()
+				say("Kolejna ekipa pojechała do pracy.")
+				sheet_mode = "board"
+		"more_branch":
+			if state.buy_more_branch(id):
+				save_game()
+				say("Nowy oddział: %s." % Cities.name_for(id))
+		"toggle_boss":
+			if state.boss_unlocked():
+				state.boss_on = not state.boss_on
+				save_game()
+				say("Tryb prezesa: ekipy same biorą zlecenia w siedzibie." if state.boss_on else "Tryb prezesa wyłączony.")
 		"base_visit":
 			var before: int = state.city_id
 			business_action("visit",id)
@@ -1488,14 +1506,17 @@ func draw_map_hud(w: float,h: float, count: int) -> void:
 	button(Rect2(w-64,204,48,48),"−","zoom",-1,PANEL2,false,24)
 	button(Rect2(18,96,92,42),"Ranking","rank",-1,PANEL2,false,14)
 	if state.branch:
-		var other: int = state.other_city()
-		var remote_seconds: int = state.branch_crew_seconds(other)
-		var other_label := Cities.name_for(other)
-		var r := Rect2(18,145,111,40)
-		button(r,other_label,"visit",other,MINT,not state.can_visit(other),14)
-		if remote_seconds > 0:
-			box(Rect2(18,188,111,20),Color("#142b36eb"),7)
-			center_bold(73.5,202,"PRACUJE · %d s" % remote_seconds,9,MINT)
+		var bases: Array = state.other_bases()
+		for bi in range(bases.size()):
+			var other: int = bases[bi]
+			var remote_seconds: int = state.branch_crew_seconds(other)
+			var other_label := Cities.name_for(other)
+			var oy := 145.0+bi*68.0
+			var r := Rect2(18,oy,111,40)
+			button(r,other_label,"visit",other,MINT,not state.can_visit(other),14)
+			if remote_seconds > 0:
+				box(Rect2(18,oy+43,111,20),Color("#142b36eb"),7)
+				center_bold(73.5,oy+57,"PRACUJE · %d s" % remote_seconds,9,MINT)
 	box(Rect2(16,h-91,w-32,74),Color("#111d2ded"),24,Color("#315065"))
 	var segment := (w-48)/4.0
 	var names := ["Baza","Oferty","Sklep","Opcje"]
@@ -1570,6 +1591,7 @@ func draw_sheet(w: float,h: float,board: Array[int]) -> void:
 		drawer_h += 23.0 if shortfall > 0 else 0.0
 		if not requirements.is_empty():
 			drawer_h += 21.0 + mini(5,requirements.size())*21.0
+		if not showing_referral and (not state.away() or state.branch) and state.side_slots(state.staffed()) > 0: drawer_h += 74.0
 	elif sheet_mode == "board":
 		drawer_h = 115+mini(5,shown.size())*50
 	var top := maxf(94,h-103-drawer_h)+(1.0-ease(sheet_progress,0.29))*68.0
@@ -1654,10 +1676,19 @@ func draw_sheet(w: float,h: float,board: Array[int]) -> void:
 				strong(x,requirement_y,"Niespełnione wymagania:",14,MUTED)
 				for n in range(mini(5,requirements.size())):
 					txt(x,requirement_y+21.0*(n+1),"•  "+requirements[n],14,TEXT)
+			var sides: int = state.side_slots(state.staffed()) if (not state.away() or state.branch) else 0
+			var note_y := bottom-10.0
+			if sides > 0 and not showing_referral:
+				var free: int = state.side_slots_free_in(state.city_id,state.staffed())
+				var why: String = state.side_block(focus)
+				button(Rect2(x,bottom-54,pane_w-40,42),"Wyślij kolejną ekipę · wolne %d/%d" % [free,sides],"side_crew",focus,GOLD,not why.is_empty(),14)
+				note_y = bottom-62.0
+				if not why.is_empty() and free > 0: txt(x,note_y,why,12,MUTED)
+				note_y -= 18.0
 			if state.active:
 				var busy_city := Cities.name_for(state.city_id)
-				var local_text := "%s: oddaj zakończone zlecenie." % busy_city if state.ready_to_invoice() else "%s: ta baza ma już zlecenie." % busy_city
-				strong(x,bottom-10,local_text,14,MINT)
+				var local_text := "%s: oddaj zakończone zlecenie." % busy_city if state.ready_to_invoice() else "%s: główna ekipa ma zlecenie." % busy_city
+				strong(x,note_y,local_text,14,MINT)
 				button(Rect2(x,bottom,pane_w-40,47),"Pokaż zlecenie tej bazy","locate_offer",state.job,MINT)
 			elif shortfall > 0 and needs_tools:
 				var half := (pane_w-52)*.5
@@ -1670,7 +1701,7 @@ func draw_sheet(w: float,h: float,board: Array[int]) -> void:
 			else:
 				var crew_reason: String = state.dispatch_requirements(focus)
 				var can_accept: bool = state.can_begin(focus)
-				if not crew_reason.is_empty(): txt(x,bottom-10,crew_reason,13,MUTED)
+				if not crew_reason.is_empty(): txt(x,note_y,crew_reason,13,MUTED)
 				var half := (pane_w-52)*.5
 				button(Rect2(x,bottom,half,47),"Pracuj na miejscu","start",focus,GOLD,not can_accept,15)
 				button(Rect2(x+half+12,bottom,half,47),"Zleć ekipie","crew_offer",focus,MINT,not can_accept or not crew_reason.is_empty(),15)
@@ -1913,6 +1944,13 @@ func draw_base() -> void:
 	strong(24,193,"Baza firmy",30)
 	if state.expanded:
 		var other: int = state.other_city()
+		var bases: Array = state.other_bases()
+		if state.branch and not bases.is_empty():
+			other = bases[0]
+			for c in bases:
+				if c > state.city_id:
+					other = c
+					break
 		button(Rect2(272,156,184,45),"Przełącz: " + Cities.name_for(other),"base_visit",other,MINT,not state.can_visit(other),14)
 	for i in range(6):
 		button(Rect2(24+72.5*i,211,69,42),["Ekipa","Garaż","Hurtow.","Ekspans.","Dzielnice","Finanse"][i],"base_tab",i,MINT if i == base_tab else PANEL2,false,11)
@@ -1934,10 +1972,16 @@ func draw_base_crew() -> void:
 		if state.crew_kit == 1: kit = "Pomocnik: zestaw podstawowy"
 		if state.crew_kit >= 2: kit = "Pomocnik: zestaw PRO · poz. %d/%d" % [state.crew_kit,State.CREW_KIT_MAX]
 		if 7 in state.gear: kit = "Pomocnik: narzędzia fachowe"
-		txt(43,336,kit,16,MUTED)
-		button(Rect2(43,366,177 if state.branch and state.away() else 394,44),"Kup sprzęt","tools",-1,MINT)
-		if state.branch and state.away():
-			button(Rect2(228,366,209,44),"Zatrudnij (%d/%d)" % [state.staffed(),State.STAFF_MAX],"hire",-1,MINT,state.staffed() >= State.STAFF_MAX or not state.can_spend(State.HIRE_COST),15)
+		txt(43,330,kit,14,MUTED)
+		var sides: int = state.side_slots(state.staffed())
+		var crews := "Ekipy: główna %d os." % state.main_crew_size()
+		if sides > 0: crews += " + %d × %d os. (w pracy %d)" % [sides,State.SIDE_CREW_SIZE,state.side_busy_in(state.city_id)]
+		else: crews += " · druga ekipa od %d osób" % State.CREW_SPLIT
+		txt(43,352,crews,12,MINT)
+		var limit: int = state.staff_limit()
+		button(Rect2(43,366,177 if limit > 1 else 394,44),"Kup sprzęt","tools",-1,MINT)
+		if limit > 1:
+			button(Rect2(228,366,209,44),"Zatrudnij (%d/%d)" % [state.staffed(),limit],"hire",-1,MINT,state.staffed() >= limit or not state.can_spend(State.HIRE_COST),15)
 	else:
 		txt(43,336,"Zatrudnij pomocnika. Wymaga 5 reputacji.",16,MUTED)
 		button(Rect2(43,366,394,44),"Zatrudnij  /  %d zł" % State.HIRE_COST,"hire",-1,MINT,not state.can_spend(State.HIRE_COST) or state.reputation < State.HIRE_MIN_REP)
@@ -1955,6 +1999,17 @@ func draw_workers() -> void:
 	if list.is_empty():
 		txt(43,505,"Nikogo jeszcze nie zatrudniasz.",15,MUTED)
 		txt(43,530,"Każdy pracownik ma swoją szybkość i jakość pracy.",14,MUTED)
+		return
+	if list.size() > 6:
+		for i in range(list.size()):
+			var w: Dictionary = list[i]
+			var col := i % 2
+			var x0 := 43.0 + col*204.0
+			var y0 := 484.0 + floori(i/2.0)*37.0
+			strong(x0,y0+15,String(w.name).left(12),13)
+			txt(x0,y0+31,"poz. %d · sz %d · ja %d" % [int(w.level),int(w.speed),int(w.quality)],10,MINT)
+			var top_level: bool = int(w.level) >= State.WORKER_MAX_LEVEL
+			button(Rect2(x0+118,y0+3,74,30),"Maks." if top_level else "%d zł" % state.train_cost(i),"train",i,GOLD,top_level or not state.can_spend(state.train_cost(i)),10)
 		return
 	for i in range(list.size()):
 		var w: Dictionary = list[i]
@@ -2112,10 +2167,15 @@ func draw_suppliers() -> void:
 func draw_expansion() -> void:
 	var target: int = state.expansion_city()
 	var name := Cities.name_for(target)
-	box(Rect2(24,272,432,209),PANEL,18)
-	eyebrow(43,303,"DRUGI RYNEK")
-	strong(43,339,name,27)
-	if not state.expanded:
+	if state.branch:
+		draw_branch_list()
+	else:
+		box(Rect2(24,272,432,209),PANEL,18)
+		eyebrow(43,303,"DRUGI RYNEK")
+		strong(43,339,name,27)
+	if state.branch:
+		pass
+	elif not state.expanded:
 		txt(43,368,"Dostawczak, %d zleceń i %d reputacji." % [State.EXPANSION_JOBS,State.EXPANSION_REP],15,MUTED)
 		txt(43,396,"Wyższe stawki. Dojazd %d zł za zlecenie." % state.remote_travel(),15,MUTED)
 		button(Rect2(43,417,394,45),"Wejdź na rynek  /  %d zł" % State.EXPANSION_COST,
@@ -2133,6 +2193,37 @@ func draw_expansion() -> void:
 		strong(43,562,"Lokalna baza",24)
 		txt(43,593,"Zlecenia w drugim mieście: %d/%d." % [mini(state.away_jobs,State.BRANCH_JOBS),State.BRANCH_JOBS],15,MUTED)
 		button(Rect2(43,623,394,46),"Otwórz filię  /  %d zł" % State.BRANCH_COST,"branch",-1,GOLD,not state.branch_eligible(),16)
+
+func draw_branch_list() -> void:
+	box(Rect2(24,272,432,209),PANEL,18)
+	eyebrow(43,300,"ODDZIAŁY FIRMY  /  KOLEJNY: %d ZŁ · %d REP" % [State.MORE_BRANCH_COST,State.MORE_BRANCH_REP])
+	var bases: Array = state.base_cities()
+	var shown := mini(3,Cities.PLAYABLE.size())
+	var rows: Array[int] = [state.home_city]
+	for c in range(Cities.PLAYABLE.size()):
+		if c != state.home_city and rows.size() < shown: rows.append(c)
+	for i in range(rows.size()):
+		var c: int = rows[i]
+		var y := 312.0+i*38.0
+		strong(43,y+22,Cities.name_for(c),16,MINT if c == state.city_id else TEXT)
+		var label := "Siedziba" if c == state.home_city else ("Oddział" if c in bases else "Brak")
+		var secs: int = state.branch_crew_seconds(c) if c != state.city_id else 0
+		if secs > 0: label += " · pracuje %d s" % secs
+		txt(170,y+22,label,12,MUTED)
+		if c == state.city_id:
+			button(Rect2(322,y+2,115,32),"Jesteś tu","",-1,PANEL2,true,12)
+		elif c in bases:
+			button(Rect2(322,y+2,115,32),"Jedź","visit",c,MINT,not state.can_visit(c),13)
+		else:
+			button(Rect2(322,y+2,115,32),"Otwórz oddział","more_branch",c,GOLD,not state.more_branch_block(c).is_empty(),11)
+	var by := 312.0+rows.size()*38.0+6.0
+	var need: int = state.boss_needed_branches()
+	if state.boss_unlocked():
+		txt(43,by+21,"Tryb prezesa: ekipy same pracują w siedzibie.",12,GOLD)
+		button(Rect2(322,by+2,115,32),"Włączony" if state.boss_on else "Wyłączony","toggle_boss",-1,MINT if state.boss_on else PANEL2,false,12)
+	else:
+		txt(43,by+14,"Tryb prezesa: %d oddz. i %d REP (masz %d i %d)." % [need,State.BOSS_REP,state.branch_cities().size(),state.reputation],12,MUTED)
+		txt(43,by+31,"Wtedy siedziba pracuje samymi ekipami.",12,MUTED)
 
 func draw_automation() -> void:
 	var level: int = state.auto_level

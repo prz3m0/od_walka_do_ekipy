@@ -1,3 +1,15 @@
+Od Wałka do Ekipy 0.22 | Ekipy, oddziały i auta
+WIĘCEJ LUDZI: siedziba zatrudnia do 3 osób, a po otwarciu pierwszego oddziału do 12.
+  Oddział też do 12 osób.
+KOLEJNE EKIPY: co 6 osób w bazie powstaje osobna ekipa (3 osoby). 6 osób = 2 ekipy,
+  12 osób = 3 ekipy. W karcie oferty: "Wyślij kolejną ekipę". Automat zleceń też je wysyła.
+ODDZIAŁY: po pierwszej filii można otworzyć oddział w każdym innym mieście
+  (Baza -> Ekspans., 6500 zł, 120 REP). Na mapie są przyciski do wszystkich baz.
+AUTA: każdy oddział kupuje i ulepsza własny dostawczak (Baza -> Garaż w danym mieście).
+TRYB PREZESA: przy oddziałach we wszystkich innych miastach (dziś 2, docelowo 3)
+  i 300 REP siedziba pracuje samymi ekipami: automat bierze zlecenia także wtedy,
+  gdy jesteś w siedzibie. Włącznik w Baza -> Ekspans.
+
 Od Wałka do Ekipy 0.21 | Rywalizacja w dzielnicach
 DOMINACJA w dzielnicy od 100 REP (było 50). Polecenia rosną wolniej, ale dłużej.
 RYWALE rosną sami: każda firma ma swoją mocną dzielnicę i czasem pierwsza dobija do 100 REP.

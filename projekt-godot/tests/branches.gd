@@ -20,7 +20,7 @@ func run() -> void:
 	ck(s.hire() and s.equip_crew() and s.buy_gear(3),"home equipment")
 	ck(s.buy_branch() and s.visit_city(1),"open branch")
 	ck(not s.helper and s.gear.is_empty(),"separate equipment")
-	ck(s.hire() and s.hire() and s.hire() and s.staffed() == 3 and S.STAFF_MAX == 6,"branch staff (3 of 6)")
+	ck(s.hire() and s.hire() and s.hire() and s.staffed() == 3 and S.STAFF_MAX == 12,"branch staff (3 of 12)")
 	ck(s.equip_crew() and s.buy_gear(3) and s.buy_gear(7),"branch tools")
 	var big: int = S.LOT_START + s.lot_count()
 	s.market_wave = s.market_cycle()
