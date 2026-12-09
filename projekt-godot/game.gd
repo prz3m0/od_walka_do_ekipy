@@ -40,7 +40,7 @@ var selected_city := 0
 var company_mode := "new"
 var careers: Dictionary = {}
 var picker_page := 0
-const CITY_PAGE_SIZE := 2
+const CITY_PAGE_SIZE := 3
 var zone_shapes: Array = []
 var zone_lines: Array = []
 var shaped_cam := Vector2(-100,-100)
@@ -196,7 +196,7 @@ func setup_name_field() -> void:
 	add_child(company_edit)
 
 func city_save(id: int) -> String:
-	return SAVE if id == 0 else "user://crew_%s.json" % Cities.PLAYABLE[id].key
+	return SAVE if id == 0 else "user://crew_%s.json" % Cities.PLAYABLE[id].get("save",Cities.PLAYABLE[id].key)
 
 func read_data(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path): return {}
@@ -682,8 +682,8 @@ func business_action(action: String,id: int) -> void:
 			changed = state.buy_wholesale(id % 10,id / 10)
 			if changed: result = "%s: rabat %d%% od następnej pracy." % [String(state.supplier_list()[state.supplier].name),state.wholesale_rate()]
 		"expansion":
-			changed = state.unlock_expansion()
-			result = "Nowe miasto jest otwarte dla firmy."
+			changed = state.unlock_expansion(id)
+			result = "%s jest otwarty dla firmy." % Cities.name_for(state.expansion_city())
 		"branch":
 			changed = state.buy_branch()
 			result = "Filia otwarta. Możesz kupić własne auto."
@@ -957,11 +957,13 @@ func draw_ranking() -> void:
 	txt(366,276,scope,11,MUTED)
 	for i in range(rows.size()):
 		var r: Dictionary = rows[i]
-		var y := 286.0+52*i
-		box(Rect2(24,y,432,46),PANEL2 if r.player else PANEL,12)
-		strong(37,y+29,"%d. %s" % [i+1,str(r.name).left(21)],15,MINT if r.player else TEXT)
-		center_bold(313,y+29,"%d" % r.overall,15,GOLD)
-		center_bold(398,y+29,"%d" % r.rep,16,GOLD if rank_zone >= 0 and int(r.rep) >= State.DOMINANCE else MINT)
+		var step := 52.0 if rows.size() <= 3 else 32.0
+		var y := 286.0+step*i
+		box(Rect2(24,y,432,step-6),PANEL2 if r.player else PANEL,12 if rows.size() <= 3 else 9)
+		var ty := y+(29 if rows.size() <= 3 else 19)
+		strong(37,ty,"%d. %s" % [i+1,str(r.name).left(21)],15 if rows.size() <= 3 else 13,MINT if r.player else TEXT)
+		center_bold(313,ty,"%d" % r.overall,15 if rows.size() <= 3 else 13,GOLD)
+		center_bold(398,ty,"%d" % r.rep,16 if rows.size() <= 3 else 14,GOLD if rank_zone >= 0 and int(r.rep) >= State.DOMINANCE else MINT)
 	var live: Array = state.active_campaigns(rank_zone)
 	if rank_zone >= 0:
 		for i in range(mini(2,live.size())):
@@ -1001,12 +1003,18 @@ func draw_campaign(z: int,rows: Array) -> void:
 	var fee: int = State.CAMPAIGN_FEE[level]
 	txt(39,590,"%d zł · %d%% szans · do −%d REP rywala" % [fee,State.CAMPAIGN_ODDS[level],State.CAMPAIGN_IMPACT[level]],14,MUTED)
 	var y := 600.0
+	var many := rows.size() > 3
+	var n := 0
 	for r in rows:
 		if r.player: continue
 		var id: int = r.id
 		var blocked: String = state.campaign_block(z,id)
-		button(Rect2(39,y,402,36),"Kampania: %s" % String(r.name),"campaign",id,MINT,not blocked.is_empty(),14)
-		y += 39.0
+		if many:
+			button(Rect2(39+(n%2)*205,600+floori(n/2.0)*40,197,36),String(r.name).left(18),"campaign",id,MINT,not blocked.is_empty(),12)
+		else:
+			button(Rect2(39,y,402,36),"Kampania: %s" % String(r.name),"campaign",id,MINT,not blocked.is_empty(),14)
+			y += 39.0
+		n += 1
 	var status: String = state.campaign_block(z,0)
 	if status.is_empty() or status.ends_with("0 REP."): status = "Opłata także przy nieudanej kampanii."
 	txt(39,704,status,12,MUTED)
@@ -1402,16 +1410,15 @@ func draw_city_picker() -> void:
 	var first := picker_page*CITY_PAGE_SIZE
 	var pages := ceili(float(Cities.PLAYABLE.size())/CITY_PAGE_SIZE)
 	for id in range(first,mini(first+CITY_PAGE_SIZE,Cities.PLAYABLE.size())):
-		var top := 258.0+(id-first)*120.0
-		box(Rect2(24,top,432,106),PANEL,17,Color("#42566b"))
-		strong(42,top+33,Cities.name_for(id),22)
-		txt(42,top+59,"Zapisana firma" if careers.has(id) else "Prawdziwa mapa · nowa firma",14,MUTED)
-		if careers.has(id): txt(42,top+84,careers[id],14,MINT)
-		button(Rect2(322,top+26,119,50),"Wznów" if careers.has(id) else "Wybierz","pick_city",id,MINT,false,14)
-	box(Rect2(24,513,432,105),PANEL,16)
-	eyebrow(42,543,"PLAN ROZBUDOWY")
-	txt(42,570,"49 dawnych stolic województw + Białogard.",16,MUTED)
-	txt(42,595,"Dostępne miasta: %d z %d." % [Cities.PLAYABLE.size(),Cities.HISTORICAL.size()+1],15,MUTED)
+		var top := 252.0+(id-first)*100.0
+		box(Rect2(24,top,432,92),PANEL,17,Color("#42566b"))
+		strong(42,top+31,Cities.name_for(id),21)
+		txt(42,top+55,"Zapisana firma" if careers.has(id) else "Prawdziwa mapa · %d dzielnic · nowa firma" % Cities.PLAYABLE[id].zones.size(),13,MUTED)
+		if careers.has(id): txt(42,top+77,careers[id],14,MINT)
+		button(Rect2(322,top+21,119,50),"Wznów" if careers.has(id) else "Wybierz","pick_city",id,MINT,false,14)
+	box(Rect2(24,556,432,64),PANEL,16)
+	eyebrow(42,580,"PLAN ROZBUDOWY  /  DOSTĘPNE MIASTA: %d Z %d" % [Cities.PLAYABLE.size(),Cities.HISTORICAL.size()+1])
+	txt(42,605,"Do innych miast pojedziesz w grze: Baza → Ekspans.",13,MUTED)
 	if pages > 1:
 		button(Rect2(24,628,128,42),"Poprzednia","city_page",-1,PANEL2,picker_page == 0,14)
 		button(Rect2(328,628,128,42),"Następna","city_page",1,PANEL2,picker_page >= pages-1,14)
@@ -2081,6 +2088,9 @@ func draw_stars(x: float, y: float, value: float, size: float) -> void:
 
 func draw_districts() -> void:
 	var count: int = state.zone_count()
+	if count > 10:
+		draw_district_grid(count)
+		return
 	var compact := count > 6
 	for z in range(count):
 		var top := 269.0 + z*(44.0 if compact else 71.0)
@@ -2102,9 +2112,35 @@ func draw_districts() -> void:
 			txt(42,top+47,status + rivals,11,MINT if state.zone_open(z) else MUTED)
 			button(Rect2(319,top+13,118,36),"Na mapie","district",z,PANEL2,false,13)
 
+func draw_district_grid(count: int) -> void:
+	var rows := ceili(count/2.0)
+	var step := minf(55.0,446.0/rows)
+	for z in range(count):
+		var r := Rect2(24+(z%2)*220,266+floori(z/2.0)*step,212,step-5)
+		var war: bool = not state.active_campaigns(z).is_empty()
+		var leader: int = state.district_leader(z)
+		box(r,PANEL,10,Color("#f87171") if war else Color.TRANSPARENT,2 if war else 0)
+		strong(r.position.x+10,r.position.y+19,state.zone_name(z).left(21),12,GOLD if leader == -1 else (Color("#f87171") if leader >= 0 else TEXT))
+		var line := ""
+		if state.zone_open(z):
+			var best := 0
+			for id in state.rival_ids():
+				if state.rival_district_rep(z,id) > state.rival_district_rep(z,best): best = id
+			line = "Ty %d · %s %d" % [state.district_rep(z),state.firm_name(best).left(11).strip_edges(),state.rival_district_rep(z,best)]
+			if war: line += " · KAMPANIA"
+		else:
+			line = "Zablokowana · %d rep · %d zł" % [State.ZONE_REP[z],State.ZONE_FEES[z]]
+		txt(r.position.x+10,r.position.y+37,line,10,MINT if state.zone_open(z) else MUTED)
+		hits.append([r,"district",z])
+
 func rival_line(z: int,width: int) -> String:
 	if state.away() and not state.branch: return ""
 	var out := ""
+	if state.rival_count() > 2:
+		var best := 0
+		for id in state.rival_ids():
+			if state.rival_district_rep(z,id) > state.rival_district_rep(z,best): best = id
+		return "  ·  lider rywali: %s %d" % [state.firm_name(best).left(width).strip_edges(),state.rival_district_rep(z,best)]
 	for id in range(2):
 		out += "  ·  %s %d" % [state.firm_name(id).left(width).strip_edges(),state.rival_district_rep(z,id)]
 	return out
@@ -2136,6 +2172,9 @@ func draw_garage() -> void:
 
 func draw_suppliers() -> void:
 	var list: Array = state.supplier_list()
+	if list.size() > 2:
+		draw_suppliers_compact(list)
+		return
 	var h := 440.0 if list.size() == 1 else 214.0
 	for sup in range(list.size()):
 		var info: Dictionary = list[sup]
@@ -2164,6 +2203,31 @@ func draw_suppliers() -> void:
 		txt(41,266+300,"W małym mieście jest jedna hurtownia.",14,MUTED)
 		txt(41,266+324,"Rozbudowuj ekipy, by negocjować lepsze ceny.",14,MUTED)
 
+func draw_suppliers_compact(list: Array) -> void:
+	for sup in range(list.size()):
+		var info: Dictionary = list[sup]
+		var h := 142.0
+		var y: float = 264.0 + sup*(h+6.0)
+		var mine: bool = state.supplier == sup and state.wholesale > 0
+		box(Rect2(24,y,432,h),PANEL,15,MINT if mine else Color.TRANSPARENT,2)
+		eyebrow(41,y+22,"HURTOWNIA  /  " + ("TWÓJ KONTRAKT" if mine else String(info.note).to_upper()))
+		strong(41,y+46,String(info.name),17)
+		var level: int = state.wholesale if mine else 0
+		var rates := ""
+		for l in range(1,State.WHOLESALE_MAX+1): rates += ("  " if l > 1 else "") + ("[%d%%]" if l == level else "%d%%") % int(info.rates[l])
+		txt(41,y+67,"Kontrakt %d/%d  ·  rabaty: %s" % [level,State.WHOLESALE_MAX,rates],12,MINT if mine else MUTED)
+		var next: int = level+1 if mine else 1
+		if next > State.WHOLESALE_MAX:
+			txt(41,y+90,"Najlepszy możliwy kontrakt.",13,MINT)
+			continue
+		var need := "Poziom %d: −%d%% · %d rep" % [next,int(info.rates[next]),State.WHOLESALE_REP[next]]
+		if State.WHOLESALE_STAFF[next] > 0: need += " · %d os." % State.WHOLESALE_STAFF[next]
+		var block: String = state.wholesale_block(next,sup)
+		if not block.is_empty(): need += "  ·  " + block
+		txt(41,y+87,need,11,GOLD if not block.is_empty() else MUTED)
+		var label := ("Podpisz" if next == 1 else "Lepszy kontrakt") + " · %d zł" % int(info.fees[next])
+		button(Rect2(41,y+97,398,36),label,"wholesale",sup*10+next,GOLD,not block.is_empty(),14)
+
 func draw_expansion() -> void:
 	var target: int = state.expansion_city()
 	var name := Cities.name_for(target)
@@ -2171,15 +2235,17 @@ func draw_expansion() -> void:
 		draw_branch_list()
 	else:
 		box(Rect2(24,272,432,209),PANEL,18)
-		eyebrow(43,303,"DRUGI RYNEK")
-		strong(43,339,name,27)
+		eyebrow(43,303,"DRUGI RYNEK" if state.expanded else "DRUGI RYNEK  /  WYBIERZ MIASTO")
+		strong(43,339,name if state.expanded else "Gdzie rozwijasz firmę?",27 if state.expanded else 22)
 	if state.branch:
 		pass
 	elif not state.expanded:
-		txt(43,368,"Dostawczak, %d zleceń i %d reputacji." % [State.EXPANSION_JOBS,State.EXPANSION_REP],15,MUTED)
-		txt(43,396,"Wyższe stawki. Dojazd %d zł za zlecenie." % state.remote_travel(),15,MUTED)
-		button(Rect2(43,417,394,45),"Wejdź na rynek  /  %d zł" % State.EXPANSION_COST,
-			"expansion",-1,GOLD,not state.expansion_eligible(),16)
+		txt(43,364,"Dostawczak, %d zleceń, %d rep, %d zł. Dojazd %d zł." % [State.EXPANSION_JOBS,State.EXPANSION_REP,State.EXPANSION_COST,state.remote_travel()],13,MUTED)
+		var opts: Array = state.expansion_options()
+		var bw := (394.0-8.0*(opts.size()-1))/maxf(1,opts.size())
+		for i in range(opts.size()):
+			var c: int = opts[i]
+			button(Rect2(43+i*(bw+8),417,bw,45),Cities.name_for(c),"expansion",c,GOLD,not state.expansion_eligible(),15)
 	else:
 		txt(43,368,"Wspólny budżet. Każda baza ma własne zasoby." if state.branch else "Przed otwarciem filii: wspólna ekipa i sprzęt.",15,MUTED)
 		txt(43,396,"Dokończ pracę albo oddaj ją wyposażonej ekipie." if state.active and state.crew_until < 0 else "Przełącz bazę, nie zmieniając firmy.",15,MUTED)

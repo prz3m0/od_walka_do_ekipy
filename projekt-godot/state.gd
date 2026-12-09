@@ -22,9 +22,9 @@ const GEAR := [
 	{"id":7,"name":"Zestaw fachowy dla ekipy","desc":"Własne narzędzia do nowych fachów.","cost":1750}
 ]
 # Szczecin ma 10 dzielnic, więc progi sięgają dalej.
-const ZONE_FEES := [0,1000,2500,2700,3400,4300,5200,6200,7400,8800]
-const ZONE_REP := [0,7,16,19,23,29,34,40,46,52]
-const ZONE_JOBS := [0,4,9,12,16,21,26,32,38,45]
+const ZONE_FEES := [0,1000,2500,2700,3400,4300,5200,6200,7400,8800,9800,10900,12000,13200,14500,15800]
+const ZONE_REP := [0,7,16,19,23,29,34,40,46,52,58,64,70,77,84,91]
+const ZONE_JOBS := [0,4,9,12,16,21,26,32,38,45,52,59,66,74,82,90]
 const TRADES := ["Malowanie","Podłogi","Płytki","Dachy","Budowa domów"]
 const WINDOW := 64.0
 # v0.19: wszystkie prace trwają 2x dłużej (ręczne, pomocnik i wysłana ekipa).
@@ -43,6 +43,12 @@ const RIVAL_NAMES := ["Solidny Fach","Remont Patrol","Metr i Młotek","Brygada N
 const REFERRAL_WINDOW := 180.0
 # v0.21: dominacja w dzielnicy dopiero od 100 REP (wcześniej 50).
 const DOMINANCE := 100
+const EXTRA_RIVAL_NAMES := ["Odra Remonty","Portowa Ekipa","Pędzel Północ","Baszta Bud"]
+const RIVAL_DISTRICT_LAG := [2,6,4,8]
+const RIVAL_CITY_LAG := [3,8,5,10]
+const RIVAL_CITY_COEF := [.23,.44,.33,.5]
+const RIVAL_TOTAL_LAG := [3,9,6,11]
+const RIVAL_TOTAL_COEF := [.28,.55,.4,.6]
 const RIVAL_CAP := 160
 const RIVAL_CAMPAIGN_CHANCE := 12
 const CAMPAIGN_SHOW := 96.0
@@ -185,8 +191,17 @@ func load_city_layout(id: int) -> bool:
 func away() -> bool:
 	return city_id != home_city
 
+var expansion_pick := -1
+
 func expansion_city() -> int:
+	if Cities.valid(expansion_pick) and expansion_pick != home_city: return expansion_pick
 	return Cities.expansion_for(home_city)
+
+func expansion_options() -> Array[int]:
+	var out: Array[int] = []
+	for c in range(Cities.PLAYABLE.size()):
+		if c != home_city: out.append(c)
+	return out
 
 func other_city() -> int:
 	return home_city if away() else expansion_city()
@@ -325,8 +340,11 @@ func buy_wholesale(level: int, sup := -1) -> bool:
 func expansion_eligible() -> bool:
 	return van and not expanded and jobs_done >= EXPANSION_JOBS and reputation >= EXPANSION_REP and can_spend(EXPANSION_COST)
 
-func unlock_expansion() -> bool:
+func unlock_expansion(c := -1) -> bool:
 	if not expansion_eligible(): return false
+	if c >= 0:
+		if c == home_city or not Cities.valid(c): return false
+		expansion_pick = c
 	cash -= EXPANSION_COST
 	expanded = true
 	return true
@@ -612,39 +630,52 @@ func rival_names() -> Array[String]:
 	for i in range(Cities.PLAYABLE.size()*2):
 		var next_name: String = names.pop_at(rng.randi_range(0,names.size()-1))
 		if i/2 == city_id: result.append(next_name)
+	var extra := EXTRA_RIVAL_NAMES.duplicate()
+	while result.size() < rival_count() and not extra.is_empty():
+		result.append(extra.pop_at(rng.randi_range(0,extra.size()-1)))
 	return result
+
+func rival_count() -> int:
+	return clampi(int(Cities.PLAYABLE[city_id].get("rivals",2)),2,4)
+
+func rival_ids() -> Array[int]:
+	var out: Array[int] = []
+	for i in range(rival_count()): out.append(i)
+	return out
 
 func rival_key(z: int,id: int) -> String:
 	return "%d:%d" % [z,id]
 
 func rival_district_rep(z: int,id: int) -> int:
-	if z < 0 or z >= zone_count() or id not in [0,1] or (away() and not branch): return 0
+	if z < 0 or z >= zone_count() or id < 0 or id >= rival_count() or (away() and not branch): return 0
 	var key := rival_key(z,id)
 	var rng := wave_rng(0,21201+z*13+id*57)
 	var seed_points := rng.randi_range(4,12) + (2 if away() else 0)
 	var wins := mini(RIVAL_CAP,int(rival_wins.get(key,0)))
 	var city_growth := mini(18,floori(sqrt(float(maxi(0,local_rep)))*.8))
 	var entry_head_start := mini(8,floori(float(reputation)/12.0)) if away() else 0
-	var lag := 2+z%2 if id == 0 else 6+z%2
+	var lag := int(RIVAL_DISTRICT_LAG[id])+z%2
 	var base := maxi(seed_points+wins+city_growth+entry_head_start,district_rep(z)-lag)
 	return maxi(0,base-int(rival_losses.get(key,0)))
 
 func max_rival_district_rep(z: int) -> int:
-	return maxi(rival_district_rep(z,0),rival_district_rep(z,1))
+	var best := 0
+	for id in rival_ids(): best = maxi(best,rival_district_rep(z,id))
+	return best
 
 func rival_city_rep(id: int) -> int:
-	var lag := (3 if id == 0 else 8) + floori(sqrt(float(maxi(0,local_rep)))*(.23 if id==0 else .44))
+	var lag := int(RIVAL_CITY_LAG[id]) + floori(sqrt(float(maxi(0,local_rep)))*float(RIVAL_CITY_COEF[id]))
 	return maxi(0,local_rep-lag)
 
 func rival_total_rep(id: int) -> int:
-	var lag := (3 if id == 0 else 9) + floori(sqrt(float(maxi(0,reputation)))*(.28 if id==0 else .55))
+	var lag := int(RIVAL_TOTAL_LAG[id]) + floori(sqrt(float(maxi(0,reputation)))*float(RIVAL_TOTAL_COEF[id]))
 	return maxi(0,reputation-lag)
 
 func ranking(z := -1) -> Array:
 	var result := [{"name":company_name,"rep":local_rep if z<0 else district_rep(z),"overall":reputation,"player":true,"id":-1}]
 	if away() and not branch: return result
 	var names := rival_names()
-	for i in range(2):
+	for i in rival_ids():
 		result.append({"name":names[i],"rep":rival_city_rep(i) if z<0 else rival_district_rep(z,i),"overall":rival_total_rep(i),"player":false,"id":i})
 	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 		if int(a.rep) != int(b.rep): return int(a.rep)>int(b.rep)
@@ -661,7 +692,7 @@ func upgrade_campaign() -> bool:
 	return true
 
 func campaign_block(z: int,id: int) -> String:
-	if z < 0 or z >= zone_count() or id not in [0,1] or (away() and not branch): return "Nie ma tu lokalnej rywalizacji."
+	if z < 0 or z >= zone_count() or id < 0 or id >= rival_count() or (away() and not branch): return "Nie ma tu lokalnej rywalizacji."
 	if not zone_open(z): return "Najpierw odblokuj dzielnicę."
 	if campaign_level == 0: return "Najpierw kup poziom kampanii."
 	if int(campaign_waves.get(str(z),0)) > market_cycle(): return "Kolejna kampania w następnej rundzie ofert."
@@ -1304,7 +1335,7 @@ func rival_take() -> void:
 	if jobs_done == 0 or (away() and not branch): return
 	if fposmod(market_time,WINDOW) < 20.0 or market_wave == rival_wave or market_wave % 2 != 1: return
 	var rng := wave_rng(market_wave,41)
-	var rival := rng.randi_range(0,1)
+	var rival := rng.randi_range(0,rival_count()-1)
 	var zone := rng.randi_range(0,zone_count()-1)
 	rival_wave = market_wave
 	# Each rival has its own private lead. Those leads do not consume the player's
@@ -1542,7 +1573,7 @@ func snapshot() -> Dictionary:
 	var records := city_records.duplicate(true)
 	records[str(city_id)] = capture_city_record()
 	return {"version":SAVE_VERSION,"city_id":home_city,"current_city":city_id,"company_name":company_name,"campaign_level":campaign_level,
-		"van":van,"home_van_level":home_van_level,"branch_van_level":branch_van_level,"wholesale":wholesale,"supplier":supplier,"legacy_wholesale":legacy_wholesale,"expanded":expanded,"branch":branch,"away_jobs":away_jobs,"extra_branches":extra_branches.duplicate(),"branch_vans":branch_vans.duplicate(),"side_crews":side_crews.duplicate(true),"boss_on":boss_on,"city_records":records,"travel_paid":travel_paid,"gear":gear.duplicate(),"pro_tools":pro_tools.duplicate(),"unlocked":unlocked.duplicate(),"material_paid":material_paid,
+		"van":van,"home_van_level":home_van_level,"branch_van_level":branch_van_level,"wholesale":wholesale,"supplier":supplier,"legacy_wholesale":legacy_wholesale,"expanded":expanded,"branch":branch,"away_jobs":away_jobs,"extra_branches":extra_branches.duplicate(),"expansion_pick":expansion_pick,"branch_vans":branch_vans.duplicate(),"side_crews":side_crews.duplicate(true),"boss_on":boss_on,"city_records":records,"travel_paid":travel_paid,"gear":gear.duplicate(),"pro_tools":pro_tools.duplicate(),"unlocked":unlocked.duplicate(),"material_paid":material_paid,
 		"career_seed":career_seed,"market_wave":market_wave,"market_board":market_board(),"active_quote":original_details.duplicate(true) if active else {},
 		"legacy_active":legacy_active,"market_time":market_time,"saved_at":Time.get_unix_time_from_system(),"ladder":ladder,"renovation":renovation,"last_closed":last_closed.duplicate(),"jobs_done":jobs_done,"job":job,"completed":completed.duplicate(),"cash":cash,"reputation":reputation,"helper":helper,"crew_kit":crew_kit,"upgraded":upgraded,"active":active,"progress":progress.duplicate(),"parallel_time":parallel_time,"crew_until":crew_until,"local_rep":local_rep,"equipment":equipment_record(),"branch_events":branch_events.duplicate(),"economy":economy_record()}
 
@@ -1562,6 +1593,8 @@ func restore(d: Dictionary) -> void:
 	expanded = van and bool(d.get("expanded",false))
 	branch = expanded and bool(d.get("branch",false))
 	away_jobs = maxi(0,int(d.get("away_jobs",0))) if expanded else 0
+	expansion_pick = int(d.get("expansion_pick",-1)) if expanded else -1
+	if not Cities.valid(expansion_pick) or expansion_pick == home_city: expansion_pick = -1
 	extra_branches.clear()
 	branch_vans.clear()
 	side_crews.clear()
@@ -1957,7 +1990,7 @@ func district_leader(z: int) -> int:
 	if zone_open(z) and district_rep(z) > best_rep:
 		best = -1
 		best_rep = district_rep(z)
-	for id in range(2):
+	for id in rival_ids():
 		if rival_district_rep(z,id) > best_rep:
 			best = id
 			best_rep = rival_district_rep(z,id)
@@ -1978,7 +2011,7 @@ func rival_tick() -> void:
 	rival_growth_wave = market_wave
 
 func rival_growth(wave: int) -> void:
-	for id in range(2):
+	for id in rival_ids():
 		var rng := wave_rng(wave,52021+id*37)
 		var focus := rival_home(id) if rng.randi_range(1,100) <= 50 else rng.randi_range(0,zone_count()-1)
 		var key := rival_key(focus,id)
@@ -1990,15 +2023,16 @@ func rival_growth(wave: int) -> void:
 func rival_campaign(wave: int) -> void:
 	var rng := wave_rng(wave,63107)
 	if rng.randi_range(1,100) > RIVAL_CAMPAIGN_CHANCE: return
-	var by := rng.randi_range(0,1)
+	var by := rng.randi_range(0,rival_count()-1)
 	# Atakujący wybiera dzielnicę, w której ktoś inny jest najmocniejszy.
 	var best_z := -1
 	var best_target := -2
 	var best_rep := 14
 	for z in range(zone_count()):
-		var other := 1-by
-		if rival_district_rep(z,other) > best_rep:
-			best_z = z; best_target = other; best_rep = rival_district_rep(z,other)
+		for other in rival_ids():
+			if other == by: continue
+			if rival_district_rep(z,other) > best_rep:
+				best_z = z; best_target = other; best_rep = rival_district_rep(z,other)
 		if zone_open(z) and district_rep(z) > best_rep and district_rep(z) >= 15:
 			best_z = z; best_target = -1; best_rep = district_rep(z)
 	if best_z < 0: return

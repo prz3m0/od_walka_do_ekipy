@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Szczecin: larger board with ten districts, built on the BDOT10k extract (TERYT 3262).
+"""Szczecin: larger board with sixteen districts, built on the BDOT10k extract (TERYT 3262).
   python design/bialogard_map.py --city szczecin --import-sources GPKG_DIR --only-data
   python design/szczecin_map.py              # layout: districts, lots, plots, base, labels
   python design/bialogard_map.py --city szczecin --art-only
@@ -22,7 +22,7 @@ import bialogard_map as bm
 CONFIG = json.loads((HERE/"szczecin_zones.json").read_text(encoding="utf-8"))
 WEST, SOUTH, EAST, NORTH = CONFIG["bbox"]
 W, H = 1440, 1160
-M = (EAST-WEST)/W
+M = (EAST-WEST)/W  # v0.23: 4,5 m/px, 6,5 x 5,2 km
 TO92 = Transformer.from_crs(4326, 2180, always_xy=True)
 
 def px(lon, lat):
@@ -41,8 +41,14 @@ DISTRICTS = [
     ("Pogodno",             14.5200, 53.4335,  3, 2, 9),
     ("Łękno",               14.5355, 53.4415,  4, 2, 9),
     ("Niebuszewo",          14.5620, 53.4430,  4, 2, 8),
+    ("Drzetowo-Grabowo",    14.5700, 53.4500,  9, 2, 8),
+    ("Arkońskie-Niemierzyn",14.5250, 53.4490,  8, 2, 8),
+    ("Pomorzany",           14.5230, 53.4115,  6, 2, 9),
+    ("Gumieńce",            14.5050, 53.4230,  6, 2, 8),
+    ("Zawadzkiego-Klonowica",14.5100, 53.4420, 7, 2, 8),
+    ("Kępa Parnicka",       14.5640, 53.4140,  2, 2, 6),
 ]
-BUILD_PER = {5:1, 6:1, 7:2, 8:2, 9:2}   # vacant plots for house building, outer districts
+BUILD_PER = {5:1, 6:1, 7:2, 8:2, 9:2, 10:1, 11:2, 12:2, 13:2, 14:1, 15:1}   # vacant plots for house building, outer districts
 
 def main():
     data = json.loads((HERE/"szczecin_geodata.json").read_text(encoding="utf-8"))

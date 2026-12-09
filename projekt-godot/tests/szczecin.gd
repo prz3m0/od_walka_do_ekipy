@@ -16,8 +16,8 @@ func run() -> void:
 	g.dispatch("save_company")
 	var s = g.state
 	ck(g.screen == "city" and s.city_id == 2 and Cities.name_for(2) == "Szczecin","new Szczecin career")
-	ck(s.zone_count() == 10 and s.layout.LOTS.size() >= 90 and s.layout.BUILD_PLOTS.size() >= 6,"ten districts and many lots")
-	ck(s.layout.ZONE_POLYGONS.size() == 10 and s.layout.ZONE_PARENTS.size() == 10,"district geometry")
+	ck(s.zone_count() == 16 and s.layout.LOTS.size() >= 150 and s.layout.BUILD_PLOTS.size() >= 15 and s.rival_count() == 4 and s.supplier_list().size() == 3,"sixteen districts, many lots, 4 rivals, 3 suppliers")
+	ck(s.layout.ZONE_POLYGONS.size() == 16 and s.layout.ZONE_PARENTS.size() == 16,"district geometry")
 	for k in range(s.lot_count()):
 		var lot: Dictionary = s.layout.LOTS[k]
 		ck(Geometry2D.is_point_in_polygon(Vector2(lot.x,lot.y),PackedVector2Array(s.layout.ZONE_POLYGONS[int(lot.district)])),"lot %d inside its district" % k)

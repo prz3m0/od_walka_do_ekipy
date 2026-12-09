@@ -26,7 +26,13 @@ func run() -> void:
 	# Przed oddziałem: siedziba do 3 osób.
 	for i in range(5): s.hire()
 	ck(s.staffed() == S.HOME_STAFF_EARLY,"home hires up to 3 before a branch")
-	s.expanded = true
+	ck(s.expansion_options() == [1,2],"second market can be any other city")
+	ck(s.unlock_expansion(2) and s.expanded and s.expansion_city() == 2,"expansion to Szczecin")
+	var pick: Dictionary = JSON.parse_string(JSON.stringify(s.snapshot()))
+	var rp := S.new()
+	rp.restore(pick)
+	ck(rp.expansion_city() == 2,"expansion choice survives save")
+	s.expansion_pick = -1
 	s.away_jobs = 3
 	ck(s.buy_branch(),"first branch")
 	for i in range(10): s.hire()

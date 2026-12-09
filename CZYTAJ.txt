@@ -1,3 +1,11 @@
+Od Wałka do Ekipy 0.23 | Większy Szczecin i wyjazd do Szczecina
+DRUGI RYNEK do wyboru: Baza -> Ekspans. pokazuje wszystkie miasta (np. z Białogardu
+  od razu do Szczecina). Potem filia jak dotąd, a kolejne oddziały w pozostałych miastach.
+SZCZECIN: mapa 6,5 x 5,2 km (było 4,3 x 3,5), 16 dzielnic (było 10), 153 adresy
+  (było 97), 17 działek pod budowę, 4 firmy rywali, 3 hurtownie, więcej ofert naraz.
+  Uwaga: stara kariera w Szczecinie (0.20-0.22) nie przechodzi, bo zmieniła się mapa.
+WYBÓR MIASTA: wszystkie 3 miasta na jednej stronie.
+
 Od Wałka do Ekipy 0.22 | Ekipy, oddziały i auta
 WIĘCEJ LUDZI: siedziba zatrudnia do 3 osób, a po otwarciu pierwszego oddziału do 12.
   Oddział też do 12 osób.
