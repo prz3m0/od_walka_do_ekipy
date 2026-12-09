@@ -66,7 +66,7 @@ func run() -> void:
 	ck(s.can_visit(2) and s.visit_city(2) and s.city_id == 2 and s.van_level() == 0,"new branch has its own van slot")
 	ck(s.buy_van() and s.city_van_level(2) == 1 and s.city_van_level(1) == 2,"vans stay separate per branch")
 	ck(s.visit_city(0),"back home")
-	ck(s.weekly_costs().rent == S.RENT_HOME+2*S.RENT_BRANCH,"rent for two branches")
+	ck(s.weekly_costs().rent == S.RENT_HOME+S.RENT_BRANCH+roundi(S.RENT_BRANCH*1.5),"rent for two branches, Szczecin dearer")
 	s.boss_on = true
 	s.auto_level = 3
 	s.auto_on = true

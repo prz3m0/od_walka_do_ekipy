@@ -1,3 +1,9 @@
+Od Wałka do Ekipy 0.25 | Szczecin drożej
+SZCZECIN: zakupy o 50% droższe (sprzęt, ulepszenia, auta, ludzie, szkolenia, automat,
+  kampanie, filia), hurtownie droższe, czynsz oddziału +50%. Stawki za zlecenia +35%.
+DZIELNICE SZCZECINA: opłata 2,5 raza wyższa. Dzielnice 2-6 wymagają poziomu 2,
+  pozostałe poziomu 3: pracownika (szkolenie) albo sprzętu (ulepszenia).
+
 Od Wałka do Ekipy 0.24 | Komunikaty nie zasłaniają przycisków
 Na wysokich ekranach komunikaty są w pasach nad i pod grą (bez szarych pasów).
 Na mapie komunikaty są w środkowej kolumnie, między przyciskami po bokach.

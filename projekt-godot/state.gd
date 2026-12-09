@@ -250,12 +250,12 @@ func more_branch_options() -> Array[int]:
 func more_branch_block(c: int) -> String:
 	if c not in more_branch_options(): return "Niedostępne."
 	if reputation < MORE_BRANCH_REP: return "Wymaga %d reputacji." % MORE_BRANCH_REP
-	if not can_spend(MORE_BRANCH_COST): return "Za mało gotówki."
+	if not can_spend(price(MORE_BRANCH_COST)): return "Za mało gotówki."
 	return ""
 
 func buy_more_branch(c: int) -> bool:
 	if not more_branch_block(c).is_empty(): return false
-	cash -= MORE_BRANCH_COST
+	cash -= price(MORE_BRANCH_COST)
 	extra_branches.append(c)
 	branch_events.append("Nowy oddział: %s" % Cities.name_for(c))
 	return true
@@ -270,11 +270,11 @@ func boss_here() -> bool:
 	return boss_on and boss_unlocked() and not away()
 
 func van_eligible() -> bool:
-	return (not away() or branch) and van_level() == 0 and reputation >= VAN_REP and can_spend(VAN_COST)
+	return (not away() or branch) and van_level() == 0 and reputation >= VAN_REP and can_spend(price(VAN_COST))
 
 func buy_van() -> bool:
 	if not van_eligible(): return false
-	cash -= VAN_COST
+	cash -= price(VAN_COST)
 	set_van_level(1)
 	return true
 
@@ -289,7 +289,7 @@ func upgrade_van() -> bool:
 	return true
 
 func van_upgrade_cost() -> int:
-	return int(VAN_UPGRADES[mini(van_level()+1,VAN_MAX_LEVEL)])
+	return price(VAN_UPGRADES[mini(van_level()+1,VAN_MAX_LEVEL)])
 
 func supplier_list() -> Array:
 	return Cities.suppliers(city_id)
@@ -338,23 +338,23 @@ func buy_wholesale(level: int, sup := -1) -> bool:
 	return true
 
 func expansion_eligible() -> bool:
-	return van and not expanded and jobs_done >= EXPANSION_JOBS and reputation >= EXPANSION_REP and can_spend(EXPANSION_COST)
+	return van and not expanded and jobs_done >= EXPANSION_JOBS and reputation >= EXPANSION_REP and can_spend(price(EXPANSION_COST))
 
 func unlock_expansion(c := -1) -> bool:
 	if not expansion_eligible(): return false
 	if c >= 0:
 		if c == home_city or not Cities.valid(c): return false
 		expansion_pick = c
-	cash -= EXPANSION_COST
+	cash -= price(EXPANSION_COST)
 	expanded = true
 	return true
 
 func branch_eligible() -> bool:
-	return expanded and not branch and not active and away_jobs >= BRANCH_JOBS and can_spend(BRANCH_COST)
+	return expanded and not branch and not active and away_jobs >= BRANCH_JOBS and can_spend(price(BRANCH_COST))
 
 func buy_branch() -> bool:
 	if not branch_eligible(): return false
-	cash -= BRANCH_COST
+	cash -= price(BRANCH_COST)
 	branch = true
 	var home: Dictionary = city_records.get(str(home_city),{})
 	home["equipment"] = equipment_record()
@@ -515,11 +515,11 @@ func send_crew() -> bool:
 	return true
 
 func can_upgrade_auto() -> bool:
-	return branch and helper and auto_level < AUTO_MAX_LEVEL and can_spend(AUTO_FEES[auto_level+1])
+	return branch and helper and auto_level < AUTO_MAX_LEVEL and can_spend(price(AUTO_FEES[auto_level+1]))
 
 func buy_auto() -> bool:
 	if not can_upgrade_auto(): return false
-	cash -= int(AUTO_FEES[auto_level+1])
+	cash -= price(AUTO_FEES[auto_level+1])
 	auto_level += 1
 	# First purchase enables automation. Upgrading respects the existing toggle.
 	if auto_level == 1: auto_on = true
@@ -683,12 +683,12 @@ func ranking(z := -1) -> Array:
 	return result
 
 func can_upgrade_campaign() -> bool:
-	return campaign_level < CAMPAIGN_MAX and reputation >= 6 and can_spend(CAMPAIGN_UPGRADE[campaign_level+1])
+	return campaign_level < CAMPAIGN_MAX and reputation >= 6 and can_spend(price(CAMPAIGN_UPGRADE[campaign_level+1]))
 
 func upgrade_campaign() -> bool:
 	if not can_upgrade_campaign(): return false
 	campaign_level += 1
-	cash -= int(CAMPAIGN_UPGRADE[campaign_level])
+	cash -= price(CAMPAIGN_UPGRADE[campaign_level])
 	return true
 
 func campaign_block(z: int,id: int) -> String:
@@ -697,12 +697,12 @@ func campaign_block(z: int,id: int) -> String:
 	if campaign_level == 0: return "Najpierw kup poziom kampanii."
 	if int(campaign_waves.get(str(z),0)) > market_cycle(): return "Kolejna kampania w następnej rundzie ofert."
 	if rival_district_rep(z,id) == 0: return "Ten rywal ma tu już 0 REP."
-	if not can_spend(CAMPAIGN_FEE[campaign_level]): return "Za mało gotówki na kampanię."
+	if not can_spend(price(CAMPAIGN_FEE[campaign_level])): return "Za mało gotówki na kampanię."
 	return ""
 
 func launch_campaign(z: int,id: int) -> int:
 	if not campaign_block(z,id).is_empty(): return -1
-	cash -= int(CAMPAIGN_FEE[campaign_level])
+	cash -= price(CAMPAIGN_FEE[campaign_level])
 	var wave := market_cycle()
 	campaign_waves[str(z)] = wave+1
 	var rng := wave_rng(wave,31220+z*19+id*49+campaign_level)
@@ -742,30 +742,35 @@ func zone_open(z: int) -> bool: return z in unlocked
 func can_spend(cost: int) -> bool: return cash >= cost + RESERVE
 
 func zone_requirement(z: int) -> String:
-	return "%d ukończonych · %d rep · %d zł" % [ZONE_JOBS[z],ZONE_REP[z],ZONE_FEES[z]]
+	var text := "%d ukończonych · %d rep · %d zł" % [ZONE_JOBS[z],ZONE_REP[z],zone_fee(z)]
+	if zone_level_need(z) > 0: text += " · poz. %d" % zone_level_need(z)
+	return text
 
 func zone_gear(z: int) -> String:
 	var parent := int(layout.ZONE_PARENTS[z])
 	if not zone_open(parent): return "Najpierw otwórz: " + zone_name(parent)
-	return "Wymaga pilarki do podłóg." if z == 1 else "Wymaga podestu i wyposażonego pomocnika."
+	var need := "Wymaga pilarki do podłóg." if z == 1 else "Wymaga podestu i wyposażonego pomocnika."
+	if zone_level_need(z) > 0 and not zone_level_ok(z):
+		need += " Oraz pracownika albo sprzętu na poziomie %d (masz %d)." % [zone_level_need(z),company_level()]
+	return need
 
 func zone_eligible(z: int) -> bool:
 	if z < 1 or z >= zone_count() or zone_open(z): return false
-	if not zone_open(int(layout.ZONE_PARENTS[z])) or jobs_done < ZONE_JOBS[z] or reputation < ZONE_REP[z] or not can_spend(ZONE_FEES[z]): return false
+	if not zone_open(int(layout.ZONE_PARENTS[z])) or jobs_done < ZONE_JOBS[z] or reputation < ZONE_REP[z] or not can_spend(zone_fee(z)) or not zone_level_ok(z): return false
 	return 3 in gear if z == 1 else (1 in gear and crew_ready())
 
 func unlock_zone(z: int) -> bool:
 	if not zone_eligible(z): return false
-	cash -= ZONE_FEES[z]
+	cash -= zone_fee(z)
 	unlocked.append(z)
 	return true
 
 func buy_gear(id: int) -> bool:
 	for x in GEAR:
 		if x.id != id: continue
-		if id in gear or not can_spend(x.cost): return false
+		if id in gear or not can_spend(price(x.cost)): return false
 		if id == 7 and not crew_ready(): return false
-		cash -= int(x.cost)
+		cash -= price(x.cost)
 		gear.append(id)
 		ladder = 1 in gear
 		renovation = 2 in gear
@@ -812,9 +817,9 @@ func tool_upgrade_cost(id: int) -> int:
 		for tool in GEAR:
 			if int(tool.id) == id: base = roundi(float(tool.cost)*.70/10)*10
 	match tool_level(id):
-		2: return roundi(float(base)*1.8/10)*10
-		3: return roundi(float(base)*3.0/10)*10
-	return base
+		2: return price(roundi(float(base)*1.8/10)*10)
+		3: return price(roundi(float(base)*3.0/10)*10)
+	return price(base)
 
 func upgrade_tool(id: int) -> bool:
 	var level := tool_level(id)
@@ -1430,8 +1435,8 @@ func open_job(id: int, quote: Dictionary = {}) -> void:
 	for _t in original_details.tasks: progress.append(0.0)
 
 func hire() -> bool:
-	if staffed() >= staff_limit() or not can_spend(HIRE_COST) or reputation < HIRE_MIN_REP: return false
-	cash -= HIRE_COST
+	if staffed() >= staff_limit() or not can_spend(price(HIRE_COST)) or reputation < HIRE_MIN_REP: return false
+	cash -= price(HIRE_COST)
 	staff = staffed()+1
 	helper = true
 	sync_workers()
@@ -1443,14 +1448,14 @@ func staff_limit() -> int:
 
 func upgrade() -> bool:
 	if upgraded: return upgrade_tool(0)
-	if not can_spend(UPGRADE_COST): return false
-	cash -= UPGRADE_COST
+	if not can_spend(price(UPGRADE_COST)): return false
+	cash -= price(UPGRADE_COST)
 	upgraded = true
 	return true
 
 func equip_crew() -> bool:
-	if not helper or crew_kit != 0 or not can_spend(KIT_COST): return false
-	cash -= KIT_COST
+	if not helper or crew_kit != 0 or not can_spend(price(KIT_COST)): return false
+	cash -= price(KIT_COST)
 	crew_kit = 1
 	return true
 
@@ -1461,7 +1466,7 @@ func upgrade_crew() -> bool:
 	return true
 
 func crew_upgrade_cost() -> int:
-	return int(CREW_KIT_COSTS[mini(crew_kit+1,CREW_KIT_MAX)])
+	return price(CREW_KIT_COSTS[mini(crew_kit+1,CREW_KIT_MAX)])
 
 func crew_ready() -> bool:
 	return helper and crew_kit > 0
@@ -1803,7 +1808,8 @@ func weekly_costs() -> Dictionary:
 	for w in all_workers(): wages += WAGE + WAGE_PER_LEVEL*(int(w.get("level",1))-1)
 	var lease := int(VAN_LEASE[clampi(home_van_level,0,4)])
 	for c in branch_cities(): lease += int(VAN_LEASE[clampi(city_van_level(c),0,4)])
-	var rent := RENT_HOME + RENT_BRANCH*branch_cities().size()
+	var rent := roundi(RENT_HOME*Cities.price_scale(home_city))
+	for c in branch_cities(): rent += roundi(RENT_BRANCH*Cities.price_scale(c))
 	var loan := mini(loan_rate,loan_left)
 	return {"wages":wages,"lease":lease,"rent":rent,"loan":loan,"total":wages+lease+rent+loan}
 
@@ -1903,7 +1909,7 @@ func crew_quality() -> float:
 
 func train_cost(i: int) -> int:
 	if i < 0 or i >= workers.size(): return 0
-	return TRAIN_COST*int(workers[i].get("level",1))
+	return price(TRAIN_COST*int(workers[i].get("level",1)))
 
 func train_worker(i: int) -> bool:
 	sync_workers()
@@ -2159,3 +2165,32 @@ func settle_side_crews() -> bool:
 		branch_events.append("%s: ekipa skończyła · +%d zł" % [Cities.name_for(c),reward])
 		changed = true
 	return changed
+
+
+# ---------------------------------------------------------------------------
+# v0.25: ceny zależne od miasta. Szczecin: zakupy droższe, dzielnice dużo droższe
+# i wymagają pracownika albo sprzętu na poziomie 2-3.
+
+func price(base: Variant) -> int:
+	var scale := Cities.price_scale(city_id)
+	if is_equal_approx(scale,1.0): return int(base)
+	return roundi(float(base)*scale/10.0)*10
+
+func zone_fee(z: int) -> int:
+	return roundi(float(ZONE_FEES[z])*Cities.zone_fee_scale(city_id)/10.0)*10
+
+func zone_level_need(z: int) -> int:
+	var levels: Array = Cities.zone_levels(city_id)
+	if z < 1 or levels.is_empty(): return 0
+	return int(levels[mini(z,levels.size()-1)])
+
+func company_level() -> int:
+	var best := 1
+	sync_workers()
+	for w in workers: best = maxi(best,int(w.get("level",1)))
+	for id in range(8):
+		if id == 0 or id in gear: best = maxi(best,tool_level(id))
+	return best
+
+func zone_level_ok(z: int) -> bool:
+	return company_level() >= zone_level_need(z)
