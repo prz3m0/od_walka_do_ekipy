@@ -1,3 +1,14 @@
+Od Wałka do Ekipy 0.19 | Dłuższe prace, więcej ulepszeń, nowy wygląd
+Wszystkie prace trwają 2x dłużej (Ty, pomocnik i wysłana ekipa).
+Dwa razy więcej poziomów ulepszeń:
+  narzędzia i wałek 2 -> 4, zestaw pomocnika 2 -> 4, ekipa w filii 3 -> 6 osób,
+  dostawczak 2 -> 4, hurtownia 2 -> 4 kontrakty, kampania 3 -> 6, automat zleceń 3 -> 6.
+Nowy wygląd: jaśniejsze i żywsze kolory mapy (układ ulic i budynków bez zmian),
+  szklane karty z cieniem, zaokrąglone przyciski z poświatą, nowe tło.
+  Paletę mapy zmienia skrypt design/modern_palette.py (zmienia tylko kolory).
+Zapisy z 0.18 działają dalej. Nie sprawdzone jeszcze na fizycznym Androidzie.
+
+--- 0.18 ---
 Od Wałka do Ekipy 0.18 | Reputacja dzielnic
 Android: zainstaluj APK na 0.17 bez odinstalowywania.
 Ranking porównuje punkty ogółem, miasto i poszczególne dzielnice. Dotychczasowy zapis,

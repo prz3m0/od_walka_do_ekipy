@@ -7,13 +7,14 @@ const SAVE = "user://crew_v1.json"
 const BACKDROP = preload("res://art/backdrop.svg")
 const LAST_CITY = "user://crew_last_city.json"
 const FONT_BOLD = preload("res://art/UI-Bold.ttf")
-const PANEL = Color("#26394d")
-const PANEL2 = Color("#354a62")
-const TEXT = Color("#fff9f2")
-const MUTED = Color("#bdccdc")
-const GOLD = Color("#ffbb78")
-const MINT = Color("#8de2cf")
-const DARK = Color("#182738")
+# v0.19: nowoczesna paleta (szkło, miękkie cienie, żywe akcenty).
+const PANEL = Color("#1b2a3ef2")
+const PANEL2 = Color("#2c3e57")
+const TEXT = Color("#f8fafc")
+const MUTED = Color("#a9b9cd")
+const GOLD = Color("#fbbf4e")
+const MINT = Color("#5fe3cb")
+const DARK = Color("#0f1b2b")
 const ROOMS = [Rect2(38,226,404,156),Rect2(38,399,404,156)]
 const STATIONS = [Vector2(255,302),Vector2(255,478)]
 const CROSS_X = 404.0
@@ -734,10 +735,19 @@ func _input(event: InputEvent) -> void:
 func box(r: Rect2, color: Color, radius := 14, border := Color.TRANSPARENT, width := 1) -> void:
 	var s := StyleBoxFlat.new()
 	s.bg_color = color
-	s.set_corner_radius_all(radius)
+	s.anti_aliasing = true
+	s.set_corner_radius_all(radius+4 if r.size.y > 40 and radius >= 11 else radius)
 	if border.a > 0:
 		s.border_color = border
 		s.set_border_width_all(width)
+	elif r.size.y > 40 and r.size.x > 120 and color.a > .5:
+		# Delikatna jasna krawędź od góry: efekt "szkła" jak w nowych aplikacjach.
+		s.border_color = Color(1,1,1,.07)
+		s.border_width_top = 1
+	if r.size.y > 40 and r.size.x > 120 and color.a > .5 and color.v < .5:
+		s.shadow_color = Color(0,0,0,.28)
+		s.shadow_size = 10
+		s.shadow_offset = Vector2(0,4)
 	draw_style_box(s,r)
 
 func txt(x: float, y: float, words: String, size := 18, color := TEXT) -> void:
@@ -753,9 +763,27 @@ func center(x: float, y: float, words: String, size: int, color := TEXT) -> void
 	txt(x - font.get_string_size(words,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x / 2.0,y,words,size,color)
 
 func button(r: Rect2, words: String, action: String, id := -1, color := GOLD, disabled := false, size := 17) -> void:
-	box(Rect2(r.position+Vector2(0,3),r.size),Color("#101b2a99"),13)
-	var fill := Color("#304257") if disabled else color
-	box(r,fill,13,fill.lightened(0.13))
+	var fill := Color("#2a3a4f") if disabled else color
+	var pill := StyleBoxFlat.new()
+	pill.anti_aliasing = true
+	pill.bg_color = fill
+	pill.set_corner_radius_all(mini(int(r.size.y/2.0),18))
+	pill.border_color = fill.lightened(0.10) if disabled or color == PANEL2 else fill.lightened(0.28)
+	pill.border_width_top = 1
+	if not disabled:
+		pill.shadow_color = Color(fill.r,fill.g,fill.b,.30) if color != PANEL2 else Color(0,0,0,.30)
+		pill.shadow_size = 9
+		pill.shadow_offset = Vector2(0,3)
+	draw_style_box(pill,r)
+	if not disabled:
+		# Połysk w górnej połowie, czyli prosty gradient.
+		var gloss := StyleBoxFlat.new()
+		gloss.anti_aliasing = true
+		gloss.bg_color = Color(1,1,1,.10)
+		var radius := mini(int(r.size.y/2.0),18)
+		gloss.corner_radius_top_left = radius
+		gloss.corner_radius_top_right = radius
+		draw_style_box(gloss,Rect2(r.position+Vector2(1,1),Vector2(r.size.x-2,r.size.y*.48)))
 	center_bold(r.get_center().x,r.get_center().y + size * 0.35,words,size,MUTED if disabled else (TEXT if color == PANEL2 else DARK))
 	if not disabled: hits.append([r,action,id])
 
