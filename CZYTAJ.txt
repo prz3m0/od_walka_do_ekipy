@@ -1,3 +1,8 @@
+Od Wałka do Ekipy 0.24 | Komunikaty nie zasłaniają przycisków
+Na wysokich ekranach komunikaty są w pasach nad i pod grą (bez szarych pasów).
+Na mapie komunikaty są w środkowej kolumnie, między przyciskami po bokach.
+Na ekranie w proporcji 480x840 komunikat pojawia się na nagłówku z logo.
+
 Od Wałka do Ekipy 0.23 | Większy Szczecin i wyjazd do Szczecina
 DRUGI RYNEK do wyboru: Baza -> Ekspans. pokazuje wszystkie miasta (np. z Białogardu
   od razu do Szczecina). Potem filia jak dotąd, a kolejne oddziały w pozostałych miastach.

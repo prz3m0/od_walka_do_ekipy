@@ -897,15 +897,17 @@ func _draw() -> void:
 	sheet_area = Rect2()
 	if screen == "city":
 		draw_city()
+		# v0.24: komunikaty w środkowej kolumnie mapy, między przyciskami po bokach.
+		var cw := map_view.size.x-136.0-72.0
 		if toast_t > 0 and sheet_mode.is_empty():
-			var p := Vector2(map_view.get_center().x,minf(map_view.size.y-141,90))
-			var line := toast.left(52)
-			box(Rect2(p-Vector2(214,16),Vector2(428,38)),Color("#182735ec"),12)
-			center_bold(p.x,p.y+9,line,14,MINT)
-		draw_branch_notice(map_view.size.x,145)
+			notice_box(Rect2(136,96,cw,44),toast,Color("#182735ec"),MINT)
+		if branch_toast_t > 0:
+			notice_box(Rect2(136,146 if toast_t > 0 and sheet_mode.is_empty() else 96,cw,44),branch_toast,Color("#153f42f5"),MINT)
 		draw_coin_fx()
 		return
-	draw_texture_rect(BACKDROP,Rect2(Vector2.ZERO,SCREEN),false)
+	# v0.24: tło na cały ekran telefonu (bez szarych pasów).
+	draw_rect(Rect2(-position,get_viewport_rect().size.max(SCREEN)),Color("#0e1a26"))
+	draw_texture_rect(BACKDROP,Rect2(Vector2(0,-position.y),Vector2(SCREEN.x,SCREEN.y+2*position.y)),false)
 	box(Rect2(24,23,49,49),Color("#345568"),14,Color("#527286"))
 	roller(Vector2(47,43),GOLD,0.66)
 	var brand: String = state.company_name.to_upper() if has_career else "ZACZNIJ SWOJĄ FIRMĘ"
@@ -930,17 +932,50 @@ func _draw() -> void:
 		"receipt": draw_receipt()
 		"shop": draw_shop()
 		"reset": draw_reset()
-	if toast_t > 0:
-		box(Rect2(22,782,436,43),Color("#233d4f"),12,MINT)
-		center(240,809,toast,15)
-
-	draw_branch_notice(480,140)
+	draw_notices()
 	draw_coin_fx()
 
-func draw_branch_notice(w: float, y: float) -> void:
-	if branch_toast_t <= 0: return
-	box(Rect2(w/2-210,y,420,39),Color("#153f42f5"),12,MINT)
-	center_bold(w/2,y+25,branch_toast,15)
+func draw_notices() -> void:
+	# v0.24: komunikaty idą w wolne pasy nad i pod ekranem gry. Gdy pasów nie ma
+	# (ekran w proporcji 480x840), trafiają na nagłówek z logo, który nie ma przycisków.
+	var margin := position.y
+	var main := toast if toast_t > 0 else ""
+	var side := branch_toast if branch_toast_t > 0 else ""
+	if main.is_empty() and side.is_empty(): return
+	if margin >= 50.0:
+		var hgt := minf(48.0,margin-8.0)
+		if not side.is_empty(): notice_box(Rect2(22,-margin+(margin-hgt)*.5,436,hgt),side,Color("#153f42f5"),MINT)
+		if not main.is_empty(): notice_box(Rect2(22,SCREEN.y+(margin-hgt)*.5,436,hgt),main,Color("#233d4f"),MINT)
+		return
+	var lines := main
+	if not side.is_empty(): lines = side if lines.is_empty() else lines + "  ·  " + side
+	notice_box(Rect2(80,18,376,60),lines,Color("#1b3346f8"),MINT)
+
+func notice_box(r: Rect2, words: String, fill: Color, edge: Color) -> void:
+	box(r,fill,12,edge)
+	var size := 14
+	var parts := wrap_words(words,r.size.x-24,size)
+	if parts.size() > 2:
+		size = 12
+		parts = wrap_words(words,r.size.x-20,size)
+	var count := mini(2,parts.size())
+	var line_h := size+4.0
+	var y0 := r.get_center().y-(count*line_h)/2.0+size*.85
+	for i in range(count):
+		center_bold(r.get_center().x,y0+i*line_h,parts[i],size)
+
+func wrap_words(words: String, width: float, size: int) -> Array[String]:
+	var out: Array[String] = []
+	var line := ""
+	for word in words.split(" ",false):
+		var next := word if line.is_empty() else line + " " + word
+		if FONT_BOLD.get_string_size(next,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x > width and not line.is_empty():
+			out.append(line)
+			line = word
+		else:
+			line = next
+	if not line.is_empty(): out.append(line)
+	return out
 
 func draw_ranking() -> void:
 	var city: String = Cities.name_for(state.city_id)
