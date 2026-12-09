@@ -1,3 +1,8 @@
+Od Wałka do Ekipy 0.26 | Widać, czemu przycisk jest nieaktywny
+Przy szarych przyciskach (oddział, drugi rynek, filia, auto, zatrudnianie, automat)
+pojawia się powód, np. "Brakuje 7200 zł" albo "Potrzeba 5 zleceń (masz 3)".
+Koszt oddziału zależy od miasta: Szczecin 9750 zł. Do każdej ceny gra dolicza rezerwę 185 zł.
+
 Od Wałka do Ekipy 0.25 | Szczecin drożej
 SZCZECIN: zakupy o 50% droższe (sprzęt, ulepszenia, auta, ludzie, szkolenia, automat,
   kampanie, filia), hurtownie droższe, czynsz oddziału +50%. Stawki za zlecenia +35%.

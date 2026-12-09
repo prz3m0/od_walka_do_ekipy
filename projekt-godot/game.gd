@@ -2024,9 +2024,11 @@ func draw_base_crew() -> void:
 		button(Rect2(43,366,177 if limit > 1 else 394,44),"Kup sprzęt","tools",-1,MINT)
 		if limit > 1:
 			button(Rect2(228,366,209,44),"Zatrudnij (%d/%d)" % [state.staffed(),limit],"hire",-1,MINT,state.staffed() >= limit or not state.can_spend(state.price(State.HIRE_COST)),15)
+			if not state.hire_block().is_empty(): txt(228,424,state.hire_block().get_slice(" (",0),11,GOLD)
 	else:
 		txt(43,336,"Zatrudnij pomocnika. Wymaga 5 reputacji.",16,MUTED)
 		button(Rect2(43,366,394,44),"Zatrudnij  /  %d zł" % state.price(State.HIRE_COST),"hire",-1,MINT,not state.can_spend(state.price(State.HIRE_COST)) or state.reputation < State.HIRE_MIN_REP)
+		if not state.hire_block().is_empty(): txt(43,424,state.hire_block(),11,GOLD)
 	draw_workers()
 
 func dots(x: float, y: float, value: int, color: Color) -> void:
@@ -2195,12 +2197,14 @@ func draw_garage() -> void:
 		txt(43,375,note,15,MUTED)
 		txt(43,405,"Wymagana reputacja: %d." % State.VAN_REP,15,MUTED)
 		button(Rect2(43,448,394,48),"Kup dostawczak · %d zł" % state.price(State.VAN_COST),"van",-1,GOLD,not state.van_eligible(),16)
+		if not state.van_eligible(): txt(43,516,state.van_block(),12,GOLD)
 	elif level < State.VAN_MAX_LEVEL:
 		var now := roundi((1.0-float(State.VAN_CREW_FACTORS[level]))*100.0)
 		var next := roundi((1.0-float(State.VAN_CREW_FACTORS[level+1]))*100.0)
 		txt(43,375,"Ekipa ma własny transport w tej bazie." if level == 1 else "Zlecenia oddane ekipie trwają o %d%% krócej." % now,15,MINT)
 		txt(43,405,"Poziom %d: zlecenia ekipy o %d%% krótsze." % [level+1,next],15,MUTED)
 		button(Rect2(43,448,394,48),("Ulepsz do PRO" if level == 1 else "Ulepsz do poz. %d" % (level+1)) + " · %d zł" % state.van_upgrade_cost(),"van_upgrade",-1,GOLD,not state.van_upgrade_eligible(),16)
+		if not state.van_upgrade_eligible(): txt(43,516,state.van_block(),12,GOLD)
 	else:
 		txt(43,375,"Zlecenia oddane ekipie trwają o %d%% krócej." % roundi((1.0-float(State.VAN_CREW_FACTORS[level]))*100.0),15,MINT)
 		txt(43,405,"Dojazd przed otwarciem filii też jest tańszy." if not state.away() else "Bez opłaty za lokalny dowóz.",15,MUTED)
@@ -2277,6 +2281,8 @@ func draw_expansion() -> void:
 		pass
 	elif not state.expanded:
 		txt(43,364,"Dostawczak, %d zleceń, %d rep, %d zł. Dojazd %d zł." % [State.EXPANSION_JOBS,State.EXPANSION_REP,state.price(State.EXPANSION_COST),state.remote_travel()],13,MUTED)
+		var why_exp: String = state.expansion_block()
+		if not why_exp.is_empty(): txt(43,400,why_exp,13,GOLD)
 		var opts: Array = state.expansion_options()
 		var bw := (394.0-8.0*(opts.size()-1))/maxf(1,opts.size())
 		for i in range(opts.size()):
@@ -2293,12 +2299,14 @@ func draw_expansion() -> void:
 		draw_automation()
 	else:
 		strong(43,562,"Lokalna baza",24)
-		txt(43,593,"Zlecenia w drugim mieście: %d/%d." % [mini(state.away_jobs,State.BRANCH_JOBS),State.BRANCH_JOBS],15,MUTED)
+		txt(43,590,"Zlecenia w drugim mieście: %d/%d." % [mini(state.away_jobs,State.BRANCH_JOBS),State.BRANCH_JOBS],14,MUTED)
+		var why_branch: String = state.branch_block()
+		if not why_branch.is_empty(): txt(43,612,why_branch,12,GOLD)
 		button(Rect2(43,623,394,46),"Otwórz filię  /  %d zł" % state.price(State.BRANCH_COST),"branch",-1,GOLD,not state.branch_eligible(),16)
 
 func draw_branch_list() -> void:
 	box(Rect2(24,272,432,209),PANEL,18)
-	eyebrow(43,300,"ODDZIAŁY FIRMY  /  KOLEJNY: %d ZŁ · %d REP" % [state.price(State.MORE_BRANCH_COST),State.MORE_BRANCH_REP])
+	eyebrow(43,300,"ODDZIAŁY FIRMY  /  KOLEJNY: OD %d ZŁ · %d REP" % [State.MORE_BRANCH_COST,State.MORE_BRANCH_REP])
 	var bases: Array = state.base_cities()
 	var shown := mini(3,Cities.PLAYABLE.size())
 	var rows: Array[int] = [state.home_city]
@@ -2308,10 +2316,15 @@ func draw_branch_list() -> void:
 		var c: int = rows[i]
 		var y := 312.0+i*38.0
 		strong(43,y+22,Cities.name_for(c),16,MINT if c == state.city_id else TEXT)
-		var label := "Siedziba" if c == state.home_city else ("Oddział" if c in bases else "Brak")
+		var label := "Siedziba" if c == state.home_city else ("Oddział" if c in bases else "Oddział: %d zł" % state.more_branch_cost(c))
 		var secs: int = state.branch_crew_seconds(c) if c != state.city_id else 0
 		if secs > 0: label += " · pracuje %d s" % secs
-		txt(170,y+22,label,12,MUTED)
+		if c in bases or c == state.home_city:
+			txt(170,y+22,label,12,MUTED)
+		else:
+			var why: String = state.more_branch_block(c)
+			txt(170,y+15,label,12,MUTED)
+			if not why.is_empty(): txt(170,y+31,why.get_slice(" (",0),11,GOLD)
 		if c == state.city_id:
 			button(Rect2(322,y+2,115,32),"Jesteś tu","",-1,PANEL2,true,12)
 		elif c in bases:
@@ -2337,8 +2350,9 @@ func draw_automation() -> void:
 		txt(43,591,"Przyjmuje oferty, gdy zarządzasz drugim miastem.",14,MUTED)
 	if level < State.AUTO_MAX_LEVEL:
 		var info := "%d/%d: %s · %ds" % [target,State.AUTO_MAX_LEVEL,descriptions[target],State.AUTO_WAIT[target]]
-		if not state.helper: info = "Najpierw zatrudnij pomocnika w tej bazie."
-		txt(43,619,info,14,MINT if state.helper else MUTED)
+		var why_auto: String = state.auto_block()
+		if not why_auto.is_empty(): info = why_auto
+		txt(43,619,info,14 if why_auto.is_empty() else 12,MINT if why_auto.is_empty() else GOLD)
 		button(Rect2(43,635,394,40),("Kup automat" if level == 0 else "Ulepsz automat") + " · %d zł" % state.price(State.AUTO_FEES[target]),"buy_auto",-1,GOLD,not state.can_upgrade_auto(),15)
 	else:
 		txt(43,619,"Budowy domów wybierasz ręcznie.",14,MUTED)

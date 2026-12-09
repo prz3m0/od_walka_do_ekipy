@@ -249,13 +249,15 @@ func more_branch_options() -> Array[int]:
 
 func more_branch_block(c: int) -> String:
 	if c not in more_branch_options(): return "Niedostępne."
-	if reputation < MORE_BRANCH_REP: return "Wymaga %d reputacji." % MORE_BRANCH_REP
-	if not can_spend(price(MORE_BRANCH_COST)): return "Za mało gotówki."
-	return ""
+	if reputation < MORE_BRANCH_REP: return "Potrzeba %d REP (masz %d)" % [MORE_BRANCH_REP,reputation]
+	return cash_block(more_branch_cost(c))
+
+func more_branch_cost(c: int) -> int:
+	return roundi(MORE_BRANCH_COST*Cities.price_scale(c)/10.0)*10
 
 func buy_more_branch(c: int) -> bool:
 	if not more_branch_block(c).is_empty(): return false
-	cash -= price(MORE_BRANCH_COST)
+	cash -= more_branch_cost(c)
 	extra_branches.append(c)
 	branch_events.append("Nowy oddział: %s" % Cities.name_for(c))
 	return true
@@ -2194,3 +2196,45 @@ func company_level() -> int:
 
 func zone_level_ok(z: int) -> bool:
 	return company_level() >= zone_level_need(z)
+
+
+# ---------------------------------------------------------------------------
+# v0.26: powód, dla którego przycisk zakupu jest nieaktywny.
+
+func cash_block(cost: int) -> String:
+	if can_spend(cost): return ""
+	return "Brakuje %d zł (koszt %d + rezerwa %d)" % [cost+RESERVE-cash,cost,RESERVE]
+
+func expansion_block() -> String:
+	if expanded: return ""
+	if not van: return "Najpierw kup dostawczak (Garaż)."
+	if jobs_done < EXPANSION_JOBS: return "Potrzeba %d zleceń (masz %d)" % [EXPANSION_JOBS,jobs_done]
+	if reputation < EXPANSION_REP: return "Potrzeba %d REP (masz %d)" % [EXPANSION_REP,reputation]
+	return cash_block(price(EXPANSION_COST))
+
+func branch_block() -> String:
+	if branch: return ""
+	if not expanded: return "Najpierw wejdź na drugi rynek."
+	if active: return "Najpierw skończ bieżące zlecenie."
+	if away_jobs < BRANCH_JOBS: return "Potrzeba %d zleceń w drugim mieście (masz %d)" % [BRANCH_JOBS,away_jobs]
+	return cash_block(price(BRANCH_COST))
+
+func van_block() -> String:
+	if away() and not branch: return "Auto kupisz po otwarciu filii."
+	if van_level() == 0:
+		if reputation < VAN_REP: return "Potrzeba %d REP (masz %d)" % [VAN_REP,reputation]
+		return cash_block(price(VAN_COST))
+	if van_level() >= VAN_MAX_LEVEL: return ""
+	return cash_block(van_upgrade_cost())
+
+func hire_block() -> String:
+	if staffed() >= staff_limit():
+		return "Limit %d osób. Więcej po otwarciu filii." % staff_limit() if staff_limit() < STAFF_MAX else "Pełna ekipa (%d)." % STAFF_MAX
+	if reputation < HIRE_MIN_REP: return "Potrzeba %d REP (masz %d)" % [HIRE_MIN_REP,reputation]
+	return cash_block(price(HIRE_COST))
+
+func auto_block() -> String:
+	if not branch: return "Automat po otwarciu filii."
+	if not helper: return "Najpierw zatrudnij pomocnika w tej bazie."
+	if auto_level >= AUTO_MAX_LEVEL: return ""
+	return cash_block(price(AUTO_FEES[auto_level+1]))
