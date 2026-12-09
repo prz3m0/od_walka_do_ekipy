@@ -9,3 +9,6 @@ export_credentials.cfg
 builds/
 *.apk
 *.aab
+
+# Python
+__pycache__/
