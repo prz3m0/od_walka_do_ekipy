@@ -1,0 +1,13 @@
+Od Wałka do Ekipy 0.18 | Reputacja dzielnic
+Android: zainstaluj APK na 0.17 bez odinstalowywania.
+Ranking porównuje punkty ogółem, miasto i poszczególne dzielnice. Dotychczasowy zapis,
+firma i zdobyta reputacja ogólna/miejska pozostają; nowe punkty dzielnicowe są liczone
+od tej aktualizacji, bo starszy zapis nie zawierał pełnej historii dzielnic.
+Pierwsza oferta po samouczku rotuje między otwartymi dzielnicami. Przy 50 REP dominują
+prywatne polecenia. Zwykła szansa na publiczną ofertę wynosi wtedy 8% na próbę,
+z awaryjną ofertą jeśli graczowi nie zostałoby żadne wykonalne zlecenie.
+Ranking → dzielnica: kup poziom kampanii i wybierz rywala. Koszt również przy
+niepowodzeniu; efekt dotyczy tylko tej dzielnicy. Poziomy: do 3/7/13 REP, 58/70/82%.
+Nowe budowy mają pięciokrotnie dłuższe zadania (310 s bez ulepszeń, poprzednio 62 s).
+Rozpoczęte zlecenia nie zmieniają czasu ani postępu.
+Przycisk „Bez reklam” jest ukryty. Sprawdzone w Godot, nie na fizycznym Androidzie.

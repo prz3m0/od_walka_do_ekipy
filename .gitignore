@@ -1,0 +1,11 @@
+# Godot
+.godot/
+*.import.tmp
+export_credentials.cfg
+# Klucze podpisu
+*.keystore
+*.jks
+# Gotowe buildy
+builds/
+*.apk
+*.aab

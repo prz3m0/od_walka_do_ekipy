@@ -1,0 +1,54 @@
+BIAŁOGARD I KOSZALIN • ŹRÓDŁA MAP
+
+Podkłady: Główny Urząd Geodezji i Kartografii, Baza Danych Obiektów
+Topograficznych BDOT10k, Geoportal Krajowy.
+https://www.geoportal.gov.pl/pl/dane/baza-danych-obiektow-topograficznych-bdot10k/
+
+Białogard — paczka GPKG, powiat białogardzki (TERYT 3201).
+Daty plików w paczce: 13.03.2026. Pobrano 30.11.2026.
+https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/32/3201_GPKG.zip
+Ramka EPSG:2180: 301080, 685390, 304104, 687826. Obejmuje centrum
+i sąsiednie osiedla; nie pokrywa całych granic administracyjnych.
+
+Koszalin — paczka GPKG, miasto Koszalin (TERYT 3261).
+Daty plików w paczce: 03.10.2026. Pobrano 30.11.2026.
+https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/32/3261_GPKG.zip
+Ramka EPSG:2180: 314910, 705930, 317934, 708366. Obejmuje
+śródmieście, okolice dworca i obszar na wschód od Dzierżęcinki.
+
+Każdy fragment ma 3,024 × 2,436 km. Zgodnie z opisem Geoportalu
+dane BDOT10k są dostępne bezpłatnie do dowolnego wykorzystania.
+Ulice, kolej, wody, obrysy zabudowy i pokrycie terenu pochodzą z tej
+bazy. Wyciągi zawierają przyciętą oraz delikatnie uproszczoną geometrię.
+Podkłady są wbudowane, bez pobierania mapy podczas gry.
+
+Granice stref i działki budowlane są fikcyjne, nie pokrywają się
+z granicami administracyjnymi ani nie oznaczają prawa do zabudowy.
+Przykładowe przebiegi granic w grze nawiązują do Liśnicy, Sikorskiego,
+Zwycięstwa i Lutyków w Białogardzie, a w Koszalinie do Dzierżęcinki,
+Armii Krajowej, Grunwaldzkiej, Monte Cassino i Fałata. Stylistyka,
+kolory, część zieleni, punkty usługowe, klienci i zlecenia są
+opracowaniem na potrzeby gry, nie danymi o rzeczywistych właścicielach.
+
+REGENEROWANIE (Python 3.10+)
+  python design/bialogard_map.py
+  python design/bialogard_map.py --city koszalin
+
+Skrypt czyta osobne wyciągi design/*_geodata.json i granice z plików
+design/*_zones.json. Zapisuje odpowiednie art/city_*.svg oraz skrypty
+układu city_layout.gd i city_koszalin.gd. Dla odtworzenia wyciągu z plików
+GPKG (wymaga GDAL/ogr2ogr) rozpakuj odpowiednią paczkę i przekaż katalog:
+  python design/bialogard_map.py --import-sources KATALOG_BIALOGARD
+  python design/bialogard_map.py --city koszalin --import-sources KATALOG_KOSZALIN
+
+Nie zmieniaj kolejności i przypisania stref LOTS: stanowią klucze
+zapisanych zleceń. Po aktualizacji paczki wejściowej przejrzyj pozycje.
+Starszy city_art.py odtwarza dawny, fikcyjny podkład legacy.
+
+Od wersji 0.16 oprawę istniejących plansz można bezpiecznie odtworzyć:
+  python design/bialogard_map.py --art-only
+  python design/bialogard_map.py --city koszalin --art-only
+  python design/city_routes.py
+Pierwsze dwa polecenia nie zapisują układu dzielnic ani działek. Trzecie
+odtwarza tylko bloki CITY_TRAFFIC i SERVICE_ROUTES bazujące na zachowanej
+sieci BDOT10k. Ruch pojazdów w grze nie jest danymi do nawigacji.

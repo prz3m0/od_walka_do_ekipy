@@ -1,0 +1,1459 @@
+extends RefCounted
+const JOBS = [
+	{"name":"Odświeżenie kawalerki", "client":"Słoneczna 8", "pay":380, "rep":1, "gate":0, "tasks":[["Zabezpiecz podłogę",0,2.4],["Pomaluj salon",0,5.6]]},
+	{"name":"Mieszkanie po najmie", "client":"Klonowa 4", "pay":560, "rep":2, "gate":0, "tasks":[["Przygotuj ściany",1,3.4],["Pomaluj sypialnię",1,6.4]]},
+	{"name":"Remont na dwa pokoje", "client":"Parkowa 12", "pay":950, "rep":3, "gate":2, "tasks":[["Pomaluj salon",0,12.0],["Zabezpiecz podłogę",1,3.8],["Pomaluj sypialnię",1,6.5]]},
+	{"name":"Lokal na otwarcie", "client":"Rzemieślnicza 6", "pay":1480, "rep":4, "gate":4, "tasks":[["Przygotuj salę",0,5.0],["Pomaluj salę",0,13.5],["Przygotuj zaplecze",1,5.6],["Pomaluj zaplecze",1,11.0]]}
+]
+const Layout = preload("res://city_layout.gd")
+const Cities = preload("res://city_catalog.gd")
+const DEFAULT_COMPANY := "Moja ekipa"
+const LADDER_COST := 890
+const RENOVATION_COST := 1550
+const RESERVE := 185
+const HIRE_MIN_REP := 5
+const GEAR := [
+	{"id":1,"name":"Drabina i podest","desc":"Dostęp do prac na wysokości.","cost":LADDER_COST},
+	{"id":3,"name":"Pilarka i wyrzynarka","desc":"Wymiana paneli i listew.","cost":980},
+	{"id":2,"name":"Przecinarka do płytek","desc":"Glazura i terakota.","cost":RENOVATION_COST},
+	{"id":4,"name":"Zestaw dekarski","desc":"Wkrętarka, nożyce i uprząż.","cost":2200},
+	{"id":5,"name":"Betoniarka","desc":"Fundamenty i prace murarskie.","cost":3600},
+	{"id":6,"name":"Niwelator laserowy","desc":"Pomiary i budowa domów.","cost":1750},
+	{"id":7,"name":"Zestaw fachowy dla ekipy","desc":"Własne narzędzia do nowych fachów.","cost":1750}
+]
+const ZONE_FEES := [0,1000,2500,2700,3400,4300]
+const ZONE_REP := [0,7,16,19,23,29]
+const ZONE_JOBS := [0,4,9,12,16,21]
+const TRADES := ["Malowanie","Podłogi","Płytki","Dachy","Budowa domów"]
+const WINDOW := 64.0
+const SAVE_VERSION := 12
+const CAMPAIGN_UPGRADE := [0,900,1750,2950]
+const CAMPAIGN_FEE := [0,220,440,680]
+const CAMPAIGN_ODDS := [0,58,70,82]
+const CAMPAIGN_IMPACT := [0,3,7,13]
+const AUTO_COST := 1500
+const AUTO_FEES := [0,AUTO_COST,2300,3600]
+const AUTO_WAIT := [0,30,15,5]
+const AUTO_MAX_LEVEL := 3
+const RIVAL_NAMES := ["Solidny Fach","Remont Patrol","Metr i Młotek","Brygada Nova","Majster Projekt","Pion i Poziom","Kąt Prosty","Dom na Tip-Top"]
+const REFERRAL_WINDOW := 180.0
+const REFERRAL_RADIUS := 215.0
+const VAN_COST := 1800
+const VAN_UPGRADE := 2450
+const LOCAL_TRAVEL := 55
+const VAN_CREW_FACTOR := 0.85
+const VAN_REP := 5
+const EXPANSION_COST := 1450
+const EXPANSION_REP := 9
+const EXPANSION_JOBS := 5
+const BRANCH_COST := 1900
+const BRANCH_JOBS := 3
+const COMMUTE := 110
+const WHOLESALE_FEES := [0,450,1050]
+const WHOLESALE_REP := [0,4,12]
+const WHOLESALE_RATES := [0,12,22]
+const TUTORIAL_LOTS := [3,4,9,7]
+const TRADE_TOOLS := [[],[3],[2],[1,4],[5,6]]
+const PAINT_ROOMS := [
+	["Pokój"], ["Pokój dzienny","Sypialnia"], ["Kuchnia"], ["Łazienka"],
+	["Kuchnia","Pokój"], ["Łazienka","Kuchnia"]
+]
+const LOT_START := 4
+const LEGACY_KINDS := [0, 1, 0, 0, 1, 1, 1, 1, 1, 2, 0, 1, 0, 0, 0, 0, 1, 1, 0, 2, 3, 3, 3, 3, 1, 3, 3, 3, 3, 2, 3, 3, 3, 1, 3, 3, 3, 3, 1, 3]
+const HIRE_COST = 900
+const UPGRADE_COST = 790
+const KIT_COST = 680
+const CREW_PRO_COST = 950
+var city_id := 0
+var home_city := 0
+var van := false
+var home_van_level := 0
+var branch_van_level := 0
+var legacy_districts := false
+var wholesale := 0
+var expanded := false
+var branch := false
+var away_jobs := 0
+var travel_paid := 0
+var last_travel := 0
+var city_records: Dictionary = {}
+var referral: Dictionary = {}
+var referral_count := 0
+var jobs_since_referral := 0
+var last_new_referral := -1
+var company_name := DEFAULT_COMPANY
+var layout: Script = Layout
+var gear: Array[int] = []
+var pro_tools: Array[int] = []
+var unlocked: Array[int] = [0]
+var legacy_active := false
+var original_details: Dictionary = {}
+var career_seed := (randi() & 0x7fffffff) + 1
+var market_wave := -1
+var market: Dictionary = {}
+var material_paid := 0
+var last_material := 0
+var ladder := false
+var renovation := false
+var market_time := 0.0
+var jobs_done := 0
+var last_closed: Dictionary = {}
+var detail_cache: Dictionary = {}
+var job: int = -1
+var completed: Array[int] = []
+var cash: int = 260
+var reputation: int = 0
+var helper: bool = false
+var crew_kit: int = 0
+var upgraded: bool = false
+var active: bool = false
+var progress: Array[float] = []
+var parallel_time: float = 0.0
+var staff := 0
+var local_rep := 0
+var district_points: Dictionary = {}
+var rival_wins: Dictionary = {}
+var rival_losses: Dictionary = {}
+var campaign_waves: Dictionary = {}
+var campaign_level := 0
+var rival_wave := -1
+var auto_level := 0
+var auto_last_finish := -1.0
+var auto_on := false
+var crew_until := -1.0
+var branch_events: Array[String] = []
+
+func use_city(id: int) -> bool:
+	if not load_city_layout(id): return false
+	home_city = id
+	return true
+
+func load_city_layout(id: int) -> bool:
+	if not Cities.valid(id): return false
+	var path: String = Cities.PLAYABLE[id].layout
+	var resource := load(path) as Script if id != 0 else Layout
+	if resource == null: return false
+	city_id = id
+	layout = resource
+	detail_cache.clear()
+	market_wave = -1
+	return true
+
+func away() -> bool:
+	return city_id != home_city
+
+func expansion_city() -> int:
+	return 1-home_city
+
+func van_level() -> int:
+	if away() and branch: return branch_van_level
+	return maxi(home_van_level,int(van))
+
+func van_eligible() -> bool:
+	return (not away() or branch) and van_level() == 0 and reputation >= VAN_REP and can_spend(VAN_COST)
+
+func buy_van() -> bool:
+	if not van_eligible(): return false
+	cash -= VAN_COST
+	if away(): branch_van_level = 1
+	else:
+		home_van_level = 1
+		van = true
+	return true
+
+func van_upgrade_eligible() -> bool:
+	return (not away() or branch) and van_level() == 1 and can_spend(VAN_UPGRADE)
+
+func upgrade_van() -> bool:
+	if not van_upgrade_eligible(): return false
+	cash -= VAN_UPGRADE
+	if away(): branch_van_level = 2
+	else: home_van_level = 2
+	return true
+
+func wholesale_eligible(level: int) -> bool:
+	return level in [1,2] and level == wholesale+1 and reputation >= WHOLESALE_REP[level] and can_spend(WHOLESALE_FEES[level])
+
+func buy_wholesale(level: int) -> bool:
+	if not wholesale_eligible(level): return false
+	cash -= WHOLESALE_FEES[level]
+	wholesale = level
+	return true
+
+func expansion_eligible() -> bool:
+	return van and not expanded and jobs_done >= EXPANSION_JOBS and reputation >= EXPANSION_REP and can_spend(EXPANSION_COST)
+
+func unlock_expansion() -> bool:
+	if not expansion_eligible(): return false
+	cash -= EXPANSION_COST
+	expanded = true
+	return true
+
+func branch_eligible() -> bool:
+	return expanded and not branch and not active and away_jobs >= BRANCH_JOBS and can_spend(BRANCH_COST)
+
+func buy_branch() -> bool:
+	if not branch_eligible(): return false
+	cash -= BRANCH_COST
+	branch = true
+	var home: Dictionary = city_records.get(str(home_city),{})
+	home["equipment"] = equipment_record()
+	city_records[str(home_city)] = home
+	if away(): restore_equipment({})
+	return true
+
+func market_board() -> Array:
+	var board: Array = []
+	for offer in market: board.append([offer,market[offer]])
+	return board
+
+func capture_city_record() -> Dictionary:
+	return {
+		"unlocked":unlocked.duplicate(),"last_closed":last_closed.duplicate(),
+		"market_wave":market_wave,"market_board":market_board(),
+		"referral":referral.duplicate(true) if referral_id() >= 0 else {},
+		"referral_count":referral_count,"jobs_since_referral":jobs_since_referral,
+		"equipment":equipment_record(),"completed":completed.duplicate(),"local_rep":local_rep,"rival_wave":rival_wave,
+		"district_points":district_points.duplicate(),"rival_wins":rival_wins.duplicate(),
+		"rival_losses":rival_losses.duplicate(),"campaign_waves":campaign_waves.duplicate(),
+		"last_material":last_material,"last_travel":last_travel,
+		"work":{"id":job,"quote":original_details.duplicate(true),"progress":progress.duplicate(),
+			"paid":material_paid,"travel":travel_paid,"legacy":legacy_active,"until":crew_until} if active else {}
+	}
+
+func restore_zones(value: Variant) -> void:
+	unlocked = [0]
+	if not value is Array: return
+	var ids: Array[int] = []
+	for v in value: ids.append(int(v))
+	for z in range(1,zone_count()):
+		if not zone_open(int(layout.ZONE_PARENTS[z])): continue
+		if z in ids or (legacy_districts and z >= 3 and int(layout.DISTRICT_OLD_ZONE[z]) in ids):
+			unlocked.append(z)
+
+func restore_board(value: Variant, wave: int) -> void:
+	market.clear()
+	market_wave = -1
+	if wave != market_cycle() or not value is Array or value.size() > 3: return
+	market_wave = wave
+	for row in value:
+		if row is Array and row.size() == 2 and valid_job(int(row[0])):
+			market[int(row[0])] = clampi(int(row[1]),0,int(WINDOW))
+
+func equipment_record() -> Dictionary:
+	return {"gear":gear.duplicate(),"pro_tools":pro_tools.duplicate(),"staff":maxi(staff,int(helper)),
+		"kit":crew_kit,"upgraded":upgraded,"ladder":ladder,"renovation":renovation,
+		"auto_level":auto_level,"auto_bought":auto_level > 0,"auto_on":auto_on,"auto_last_finish":auto_last_finish}
+
+func restore_equipment(e: Dictionary) -> void:
+	gear.clear()
+	for item in e.get("gear",[]): gear.append(int(item))
+	pro_tools.clear()
+	for item in e.get("pro_tools",[]): pro_tools.append(int(item))
+	staff = clampi(int(e.get("staff",0)),0,3)
+	helper = staff > 0
+	crew_kit = clampi(int(e.get("kit",0)),0,2)
+	upgraded = bool(e.get("upgraded",false))
+	ladder = bool(e.get("ladder",false))
+	renovation = bool(e.get("renovation",false))
+	# Existing branches with a purchased automation module start at level 1.
+	auto_level = clampi(int(e.get("auto_level",int(bool(e.get("auto_bought",false))))),0,AUTO_MAX_LEVEL)
+	auto_last_finish = float(e.get("auto_last_finish",-1.0))
+	auto_on = auto_level > 0 and bool(e.get("auto_on",false))
+
+func can_visit(id: int) -> bool:
+	return id != city_id and (id == home_city or (expanded and id == expansion_city())) and (not active or (branch and crew_until >= 0.0))
+
+func visit_city(id: int) -> bool:
+	if not can_visit(id): return false
+	return switch_city(id)
+
+func switch_city(id: int) -> bool:
+	city_records[str(city_id)] = capture_city_record()
+	if not load_city_layout(id): return false
+	var record: Dictionary = city_records.get(str(id),{})
+	restore_zones(record.get("unlocked",[0]))
+	var closed: Variant = record.get("last_closed",{})
+	last_closed = closed.duplicate() if closed is Dictionary else {}
+	restore_board(record.get("market_board",[]),int(record.get("market_wave",-1)))
+	restore_referral(record)
+	local_rep = int(record.get("local_rep",0))
+	restore_rivals(record)
+	if branch:
+		restore_equipment(record.get("equipment",{}))
+		completed.clear()
+		for value in record.get("completed",[]): completed.append(int(value))
+	last_material = int(record.get("last_material",0))
+	last_travel = int(record.get("last_travel",0))
+	restore_work(record.get("work",{}))
+	return true
+
+func restore_work(w: Dictionary) -> void:
+	active = false
+	job = -1
+	progress.clear()
+	original_details.clear()
+	crew_until = -1.0
+	material_paid = 0
+	travel_paid = 0
+	legacy_active = false
+	var id := int(w.get("id",-1))
+	if not valid_job(id): return
+	var quote := parse_saved_quote(w.get("quote",{}))
+	if quote.is_empty(): return
+	legacy_active = bool(w.get("legacy",false))
+	open_job(id,quote)
+	var values: Array = w.get("progress",[])
+	for i in range(mini(values.size(),progress.size())): progress[i] = clampf(float(values[i]),0,1)
+	material_paid = maxi(0,int(w.get("paid",0)))
+	travel_paid = clampi(int(w.get("travel",0)),0,material_paid)
+	crew_until = float(w.get("until",-1.0))
+
+func staffed() -> int: return maxi(staff,int(helper))
+
+func handoff_possible() -> bool:
+	if not active or not helper or crew_until >= 0.0 or ready_to_invoice(): return false
+	for i in range(progress.size()):
+		if progress[i] < 1 and not crew_can_do(i): return false
+	return true
+
+func dispatch_requirements(id: int) -> String:
+	if active: return "Ekipa ma już zlecenie."
+	if not helper: return "Najpierw zatrudnij pomocnika w Bazie."
+	if not valid_job(id): return "Oferta już niedostępna."
+	var quote := details(id)
+	for i in range(quote.tasks.size()):
+		if not crew_has_tool(job_task_tool(id,quote.tasks[i],i)):
+			var tool := job_task_tool(id,quote.tasks[i],i)
+			return "Ekipa potrzebuje własnego zestawu fachowego." if tool > 0 else "Ekipa potrzebuje własnego zestawu do malowania."
+	return ""
+
+func dispatch_crew(id: int) -> bool:
+	if not can_begin(id) or not dispatch_requirements(id).is_empty(): return false
+	if not begin(id): return false
+	return send_crew()
+
+func send_crew() -> bool:
+	if not handoff_possible(): return false
+	var seconds := 0.0
+	for i in range(progress.size()):
+		var task: Array = original_details.tasks[i]
+		seconds += (1.0-progress[i])*float(task[2]) / (.8*tool_speed(task_tool(i)))
+	if van_level() == 2: seconds *= VAN_CREW_FACTOR
+	crew_until = market_time + maxf(4.0,seconds/(1.0+.35*(staffed()-1)))
+	branch_events.append("%s: ekipa zaczęła zlecenie" % Cities.name_for(city_id))
+	return true
+
+func can_upgrade_auto() -> bool:
+	return branch and helper and auto_level < AUTO_MAX_LEVEL and can_spend(AUTO_FEES[auto_level+1])
+
+func buy_auto() -> bool:
+	if not can_upgrade_auto(): return false
+	cash -= int(AUTO_FEES[auto_level+1])
+	auto_level += 1
+	# First purchase enables automation. Upgrading respects the existing toggle.
+	if auto_level == 1: auto_on = true
+	return true
+
+func auto_offer_allowed(id: int, quote: Dictionary) -> bool:
+	var steps: int = quote.tasks.size()
+	var trade := trade_id(id)
+	match auto_level:
+		1: return trade == 0 and steps <= 2
+		2: return (trade == 0 and steps <= 4) or (trade == 1 and quote.rooms.size() == 1)
+		3: return trade == 0 or (trade == 1 and steps <= 5) or (trade == 2 and quote.rooms.size() == 1)
+	return false
+
+func try_auto() -> bool:
+	if not branch or not auto_on or auto_level <= 0 or not helper or active: return false
+	if auto_last_finish >= 0.0 and market_time < auto_last_finish + float(AUTO_WAIT[auto_level]): return false
+	var best_id := -1
+	var best_profit := 0
+	for id in offers():
+		if is_referral(id) or not can_begin(id): continue
+		var quote := details(id)
+		if not auto_offer_allowed(id,quote) or not dispatch_requirements(id).is_empty(): continue
+		var cost := materials(id)
+		var profit := int(quote.pay) - cost
+		if profit <= best_profit or not can_spend(cost): continue
+		best_profit = profit
+		best_id = id
+	if best_id < 0 or not dispatch_crew(best_id): return false
+	auto_last_finish = crew_until
+	return true
+
+func settle_crew() -> bool:
+	if not active or crew_until < 0 or market_time < crew_until: return false
+	for i in range(progress.size()): progress[i] = 1.0
+	crew_until = -1.0
+	var reward := invoice()
+	branch_events.append("%s: zlecenie gotowe · +%d zł" % [Cities.name_for(city_id),reward])
+	return true
+
+func branch_crew_seconds(id: int) -> int:
+	if not branch or not Cities.valid(id): return 0
+	var deadline := crew_until
+	if id != city_id:
+		var record: Dictionary = city_records.get(str(id),{})
+		var work: Dictionary = record.get("work",{})
+		deadline = float(work.get("until",-1.0))
+	return maxi(0,ceili(deadline-market_time))
+
+func tick_branches(allow_auto := true, allow_here_auto := true) -> bool:
+	var changed := settle_crew()
+	if not branch: return changed
+	if allow_auto and allow_here_auto and try_auto(): changed = true
+	var here := city_id
+	var other := 1-here
+	var stored: Dictionary = city_records.get(str(other),{})
+	var work: Dictionary = stored.get("work",{})
+	var equipment: Dictionary = stored.get("equipment",{})
+	var due := float(work.get("until",-1.0))
+	var level := clampi(int(equipment.get("auto_level",int(bool(equipment.get("auto_bought",false))))),0,AUTO_MAX_LEVEL)
+	var last_finish := float(equipment.get("auto_last_finish",-1.0))
+	var other_auto := allow_auto and work.is_empty() and level > 0 and bool(equipment.get("auto_on",false)) and (last_finish < 0.0 or market_time >= last_finish + float(AUTO_WAIT[level]))
+	if (due >= 0.0 and market_time >= due) or other_auto:
+		if switch_city(other):
+			if settle_crew(): changed = true
+			if allow_auto and try_auto(): changed = true
+			switch_city(here)
+	return changed
+
+func clean_scores(value: Variant) -> Dictionary:
+	var out := {}
+	if value is Dictionary:
+		for key in value:
+			out[str(key)] = clampi(int(value[key]),0,100000000)
+	return out
+
+func restore_rivals(record: Dictionary) -> void:
+	district_points = clean_scores(record.get("district_points",{}))
+	rival_wins = clean_scores(record.get("rival_wins",{}))
+	rival_losses = clean_scores(record.get("rival_losses",{}))
+	campaign_waves = clean_scores(record.get("campaign_waves",{}))
+	rival_wave = int(record.get("rival_wave",-1))
+
+func district_rep(z: int) -> int:
+	return int(district_points.get(str(z),0))
+
+func rival_names() -> Array[String]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = career_seed*1000003 + 38431
+	var names := RIVAL_NAMES.duplicate()
+	var result: Array[String] = []
+	for i in range(Cities.PLAYABLE.size()*2):
+		var next_name: String = names.pop_at(rng.randi_range(0,names.size()-1))
+		if i/2 == city_id: result.append(next_name)
+	return result
+
+func rival_key(z: int,id: int) -> String:
+	return "%d:%d" % [z,id]
+
+func rival_district_rep(z: int,id: int) -> int:
+	if z < 0 or z >= zone_count() or id not in [0,1] or (away() and not branch): return 0
+	var key := rival_key(z,id)
+	var rng := wave_rng(0,21201+z*13+id*57)
+	var seed_points := rng.randi_range(4,12) + (2 if away() else 0)
+	var wins := mini(42,int(rival_wins.get(key,0)))
+	var city_growth := mini(18,floori(sqrt(float(maxi(0,local_rep)))*.8))
+	var entry_head_start := mini(8,floori(float(reputation)/12.0)) if away() else 0
+	var lag := 2+z%2 if id == 0 else 6+z%2
+	var base := maxi(seed_points+wins+city_growth+entry_head_start,district_rep(z)-lag)
+	return maxi(0,base-int(rival_losses.get(key,0)))
+
+func max_rival_district_rep(z: int) -> int:
+	return maxi(rival_district_rep(z,0),rival_district_rep(z,1))
+
+func rival_city_rep(id: int) -> int:
+	var lag := (3 if id == 0 else 8) + floori(sqrt(float(maxi(0,local_rep)))*(.23 if id==0 else .44))
+	return maxi(0,local_rep-lag)
+
+func rival_total_rep(id: int) -> int:
+	var lag := (3 if id == 0 else 9) + floori(sqrt(float(maxi(0,reputation)))*(.28 if id==0 else .55))
+	return maxi(0,reputation-lag)
+
+func ranking(z := -1) -> Array:
+	var result := [{"name":company_name,"rep":local_rep if z<0 else district_rep(z),"overall":reputation,"player":true,"id":-1}]
+	if away() and not branch: return result
+	var names := rival_names()
+	for i in range(2):
+		result.append({"name":names[i],"rep":rival_city_rep(i) if z<0 else rival_district_rep(z,i),"overall":rival_total_rep(i),"player":false,"id":i})
+	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		if int(a.rep) != int(b.rep): return int(a.rep)>int(b.rep)
+		return int(a.id)<int(b.id))
+	return result
+
+func can_upgrade_campaign() -> bool:
+	return campaign_level < 3 and reputation >= 6 and can_spend(CAMPAIGN_UPGRADE[campaign_level+1])
+
+func upgrade_campaign() -> bool:
+	if not can_upgrade_campaign(): return false
+	campaign_level += 1
+	cash -= int(CAMPAIGN_UPGRADE[campaign_level])
+	return true
+
+func campaign_block(z: int,id: int) -> String:
+	if z < 0 or z >= zone_count() or id not in [0,1] or (away() and not branch): return "Nie ma tu lokalnej rywalizacji."
+	if not zone_open(z): return "Najpierw odblokuj dzielnicę."
+	if campaign_level == 0: return "Najpierw kup poziom kampanii."
+	if int(campaign_waves.get(str(z),0)) > market_cycle(): return "Kolejna kampania w następnej rundzie ofert."
+	if rival_district_rep(z,id) == 0: return "Ten rywal ma tu już 0 REP."
+	if not can_spend(CAMPAIGN_FEE[campaign_level]): return "Za mało gotówki na kampanię."
+	return ""
+
+func launch_campaign(z: int,id: int) -> int:
+	if not campaign_block(z,id).is_empty(): return -1
+	cash -= int(CAMPAIGN_FEE[campaign_level])
+	var wave := market_cycle()
+	campaign_waves[str(z)] = wave+1
+	var rng := wave_rng(wave,31220+z*19+id*49+campaign_level)
+	if rng.randi_range(1,100) > int(CAMPAIGN_ODDS[campaign_level]): return 0
+	var loss := mini(int(CAMPAIGN_IMPACT[campaign_level]),rival_district_rep(z,id))
+	var key := rival_key(z,id)
+	rival_losses[key] = int(rival_losses.get(key,0))+loss
+	return loss
+
+
+func zone_count() -> int:
+	return Cities.PLAYABLE[city_id].zones.size()
+
+func lot_district(k: int) -> int:
+	return int(layout.LOTS[k].district)
+
+func district_for_job(id: int) -> int:
+	return lot_district(lot_for_job(id)) if valid_job(id) else 0
+
+func zone_has_building(z: int) -> bool:
+	for k in layout.BUILD_PLOTS:
+		if lot_district(k) == z: return true
+	return false
+
+func zone_name(z: int) -> String:
+	return Cities.PLAYABLE[city_id].zones[z]
+
+func lot_count() -> int: return layout.LOTS.size()
+func total_jobs() -> int: return LOT_START + lot_count()*TRADES.size()
+func valid_job(id: int) -> bool: return id >= 0 and id < total_jobs()
+func lot_id(id: int) -> int: return (id-LOT_START) % lot_count()
+func trade_id(id: int) -> int: return floori(float(id-LOT_START)/lot_count()) if id >= LOT_START else 0
+func zone_open(z: int) -> bool: return z in unlocked
+func can_spend(cost: int) -> bool: return cash >= cost + RESERVE
+
+func zone_requirement(z: int) -> String:
+	return "%d ukończonych · %d rep · %d zł" % [ZONE_JOBS[z],ZONE_REP[z],ZONE_FEES[z]]
+
+func zone_gear(z: int) -> String:
+	var parent := int(layout.ZONE_PARENTS[z])
+	if not zone_open(parent): return "Najpierw otwórz: " + zone_name(parent)
+	return "Wymaga pilarki do podłóg." if z == 1 else "Wymaga podestu i wyposażonego pomocnika."
+
+func zone_eligible(z: int) -> bool:
+	if z < 1 or z >= zone_count() or zone_open(z): return false
+	if not zone_open(int(layout.ZONE_PARENTS[z])) or jobs_done < ZONE_JOBS[z] or reputation < ZONE_REP[z] or not can_spend(ZONE_FEES[z]): return false
+	return 3 in gear if z == 1 else (1 in gear and crew_ready())
+
+func unlock_zone(z: int) -> bool:
+	if not zone_eligible(z): return false
+	cash -= ZONE_FEES[z]
+	unlocked.append(z)
+	return true
+
+func buy_gear(id: int) -> bool:
+	for x in GEAR:
+		if x.id != id: continue
+		if id in gear or not can_spend(x.cost): return false
+		if id == 7 and not crew_ready(): return false
+		cash -= int(x.cost)
+		gear.append(id)
+		ladder = 1 in gear
+		renovation = 2 in gear
+		return true
+	return false
+
+func can_trade(t: int) -> bool:
+	match t:
+		0: return true
+		1: return 3 in gear
+		2: return 2 in gear
+		3: return 1 in gear and 4 in gear
+		4: return 5 in gear and 6 in gear and not build_districts().is_empty() and reputation >= 22
+	return false
+
+func build_districts() -> Array[int]:
+	var result: Array[int] = []
+	for z in unlocked:
+		if zone_has_building(z): result.append(z)
+	return result
+
+func trade_hint(t: int) -> String:
+	return ["Podstawowy wałek", "Pilarka + wyrzynarka", "Przecinarka do płytek", "Podest + zestaw dekarski", "Betoniarka + laser · 22 rep"][t]
+
+func tool_level(id: int) -> int:
+	if id == 0: return 2 if upgraded else 1
+	if id not in gear: return 0
+	return 2 if id in pro_tools else 1
+
+func tool_upgrade_cost(id: int) -> int:
+	for tool in GEAR:
+		if int(tool.id) == id: return roundi(float(tool.cost)*.70/10)*10
+	return 0
+
+func upgrade_tool(id: int) -> bool:
+	if id == 0: return upgrade()
+	var cost := tool_upgrade_cost(id)
+	if tool_level(id) != 1 or cost <= 0 or not can_spend(cost): return false
+	cash -= cost
+	pro_tools.append(id)
+	return true
+
+func job_task_tool(id: int, task: Array, i: int, legacy := false) -> int:
+	if task.size() > 3: return int(task[3])
+	if legacy: return 0
+	match trade_id(id):
+		0: return 0
+		1: return 3
+		2: return 2
+		3: return 1 if i < 2 else 4
+		4: return 5 if i < 2 else 6
+	return -1
+
+func task_tool(i: int) -> int:
+	if not active or i < 0 or i >= progress.size(): return -1
+	return job_task_tool(job,original_details.tasks[i],i,legacy_active)
+
+func crew_has_tool(tool: int) -> bool:
+	if not helper: return false
+	if tool == 3: return 3 in gear
+	if tool <= 0: return crew_ready()
+	return crew_ready() and 7 in gear and tool in gear
+
+func crew_can_do(i: int) -> bool:
+	return active and i >= 0 and i < progress.size() and crew_has_tool(task_tool(i))
+
+func crew_can_work() -> bool:
+	for i in range(progress.size()):
+		if available(i) and crew_can_do(i): return true
+	return false
+
+func can_team_up(i: int) -> bool:
+	if not active or not helper or i < 0 or i >= progress.size(): return false
+	var tool := task_tool(i)
+	if tool == 3: return tool in gear
+	return tool in [1,2,4,5,6] and tool in gear
+
+func shared_tool_busy(player: int, crew: int) -> bool:
+	return player != crew and available(player) and available(crew) and task_tool(player) > 0 and task_tool(player) == task_tool(crew) and 7 not in gear
+
+func tool_speed(id: int) -> float:
+	return 1.45 if tool_level(id) == 2 else 1.0
+
+func old_details(id: int, from_v04 := false) -> Dictionary:
+	if id < LOT_START: return JOBS[id]
+	var l: Dictionary = layout.LOTS[lot_id(id)]
+	var z := int(l.zone)
+	var k := int(LEGACY_KINDS[lot_id(id)]) if from_v04 else int(l.kind)
+	var tasks: Array = [["Zabezpiecz podłogę",0,2.2],["Pomaluj pokój",0,5.1]]
+	var title := ["Malowanie pokoju", "Odświeżenie domu", "Remont kamienicy", "Odnowienie lokalu"][k] as String
+	if k > 0 or z > 0:
+		tasks.append_array([["Przygotuj ściany",1,3.4 + z],["Pomaluj drugi pokój",1,5.4 + z * 2.0]])
+	if z == 1:
+		tasks[0] = ["Osłoń klatkę schodową",0,4.0]
+		tasks[1] = ["Pomaluj przy suficie",0,8.0]
+	if z == 2:
+		title = "Remont większego lokalu" if k == 3 else "Remont generalny"
+		tasks[0] = ["Oczyść stare ściany",0,6.4]
+		tasks[1] = ["Wyrównaj i pomaluj",0,12.0]
+	var data := {"name":title,"client":"%s · budynek %02d" % [zone_name(z), lot_id(id)+1],"pay":260+100*k+410*z+20*(id%5),"rep":1+z,"gate":0,"tasks":tasks}
+	return data
+
+func previous_details(id: int) -> Dictionary:
+	var t := trade_id(id)
+	var z := int(layout.LOTS[lot_id(id)].zone) if id >= LOT_START else 0
+	var j: Dictionary = old_details(id).duplicate(true)
+	match t:
+		0:
+			j["cost"] = 145 if id < LOT_START else 150 + 45*z
+			if id >= LOT_START: j["pay"] = 430 + 90*(lot_id(id)%3) + z*290
+		1:
+			j.merge({"name":"Wymiana podłogi","pay":1460+250*z,"cost":620+90*z,"rep":2+z,
+				"tasks":[["Zerwij starą podłogę",0,6.0],["Ułóż nowe panele",0,10.0],["Dotnij i załóż listwy",1,8.0]]},true)
+		2:
+			j.merge({"name":"Układanie płytek","pay":2380+310*z,"cost":1100+115*z,"rep":3+z,
+				"tasks":[["Wyrównaj podłoże",0,7.0],["Dotnij i ułóż płytki",0,13.0],["Zafuguj narożniki",1,9.0]]},true)
+		3:
+			j.merge({"name":"Wymiana pokrycia dachu","pay":4280+380*z,"cost":2110+130*z,"rep":4+z,
+				"tasks":[["Zdejmij stare pokrycie",0,9.0],["Załóż membranę i łaty",0,11.0],["Ułóż nowe pokrycie",1,15.0],["Zrób obróbki blacharskie",1,9.0]]},true)
+		4:
+			j.merge({"name":"Budowa domu","pay":7950,"cost":4050,"rep":6,
+				"tasks":[["Wytycz i wylej fundament",0,14.0],["Wymuruj ściany",0,18.0],["Zamontuj konstrukcję",1,16.0],["Zamknij stan surowy",1,14.0]]},true)
+	if id == 0: j["client"] = "Klient na osiedlu"
+	if t == 4: j["client"] = "Działka budowlana %02d" % (lot_id(id)+1)
+	j["trade"] = t
+	j["rooms"] = previous_rooms(id,j)
+	return j
+
+func previous_rooms(id: int, quote: Dictionary) -> Array:
+	var t := trade_id(id)
+	if t == 1: return ["Podłoga", "Listwy"]
+	if t == 2: return ["Płytki", "Fugowanie"]
+	if t == 3: return ["Stare pokrycie", "Nowe pokrycie"]
+	if t == 4: return ["Fundament i ściany", "Konstrukcja"]
+	if id == 1: return ["Pokój", "Sypialnia"]
+	if id == 3: return ["Sala", "Zaplecze"]
+	for task in quote.tasks:
+		if task[1] == 1: return ["Pokój", "Sypialnia"]
+	return ["Pokój"]
+
+func wave_rng(wave: int, stream: int) -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = career_seed*1000003 + (city_id+1)*961748941 + (wave+1)*104729 + (stream+1)*15485863
+	return rng
+
+func flooring_tasks(room: int) -> Array:
+	return [["Zerwij starą podłogę",room,6.0,3],
+		["Dotnij i ułóż panele",room,10.0,3],["Załóż listwy",room,4.8,3]]
+
+func flooring_scope(d: Dictionary,rng: RandomNumberGenerator) -> void:
+	var labels := ["Salon","Sypialnia","Pokój","Przedpokój"]
+	var first := rng.randi_range(0,labels.size()-1)
+	var second := (first+rng.randi_range(1,labels.size()-1))%labels.size()
+	var choice := rng.randi_range(0,5)
+	var tasks: Array = []
+	if choice <= 1:
+		d["rooms"] = [labels[first]]
+		d["room_scopes"] = ["Wymiana podłogi"]
+		d["room_trades"] = [1]
+		tasks = flooring_tasks(0)
+	elif choice <= 3:
+		var floor_room := rng.randi_range(0,1)
+		var paint_room := 1-floor_room
+		d["name"] = "Podłoga i malowanie"
+		d["rooms"] = [labels[first],labels[second]]
+		var scopes: Array = ["Malowanie","Malowanie"]
+		scopes[floor_room] = "Wymiana podłogi"
+		d["room_scopes"] = scopes
+		d["room_trades"] = [1,0] if floor_room == 0 else [0,1]
+		var painting_steps: Array = [["Przygotuj ściany",paint_room,3.8,0],["Pomaluj ściany",paint_room,7.0,0]]
+		if rng.randi_range(1,100) <= 42:
+			painting_steps.insert(1,["Nałóż i wyrównaj tynk",paint_room,9.0,0])
+			scopes[paint_room] = "Tynkowanie i malowanie"
+			d["name"] = "Podłoga, tynk i malowanie"
+			d["pay"] += 200
+			d["cost"] += 80
+		if floor_room == 0:
+			tasks = flooring_tasks(floor_room)
+			tasks.append_array(painting_steps)
+		else:
+			tasks = painting_steps
+			tasks.append_array(flooring_tasks(floor_room))
+		d["pay"] += 310
+		d["cost"] += 135
+		d["rep"] += 1
+	else:
+		d["name"] = "Podłogi w dwóch pokojach"
+		d["rooms"] = [labels[first],labels[second]]
+		d["room_scopes"] = ["Wymiana podłogi","Wymiana podłogi"]
+		d["room_trades"] = [1,1]
+		tasks = flooring_tasks(0)
+		tasks.append_array(flooring_tasks(1))
+		d["pay"] += 890
+		d["cost"] += 430
+		d["rep"] += 1
+	d["tasks"] = tasks
+
+func details(id: int) -> Dictionary:
+	if not valid_job(id): return {}
+	if active and id == job and not original_details.is_empty(): return original_details
+	if is_referral(id): return referral.quote
+	refresh_market()
+	if detail_cache.has(id): return detail_cache[id]
+	var d := previous_details(id)
+	if id >= LOT_START:
+		var rng := wave_rng(market_cycle(),id+10)
+		var scope_rng := wave_rng(market_cycle(),id+5010)
+		var t := trade_id(id)
+		var zone := int(layout.LOTS[lot_id(id)].zone)
+		# Only fresh quotes: saved progress and accepted crew deadlines retain
+		# their original tasks. Both manual work and dispatch read these durations.
+		if t == 4:
+			for task in d.tasks: task[2] = float(task[2])*5.0
+		if t == 0:
+			var variant := rng.randi_range(0,PAINT_ROOMS.size()-1)
+			var rooms: Array = PAINT_ROOMS[variant].duplicate()
+			var painting := ["Pomaluj pokój","Pomaluj pokój dzienny","Pomaluj kuchnię","Pomaluj łazienkę","Pomaluj kuchnię","Pomaluj łazienkę"]
+			var tasks: Array = [["Zabezpiecz " + ("blat i szafki" if rooms[0] == "Kuchnia" else "podłogę"),0,3.5,0],
+				[painting[variant],0,[5.4,5.8,6.2,6.6,7.0,7.4][variant],0]]
+			if rooms.size() == 2:
+				var second := "Pomaluj sypialnię" if variant == 1 else ("Pomaluj kuchnię" if variant == 5 else "Pomaluj pokój")
+				tasks.append_array([["Przygotuj ściany",1,3.8,0],[second,1,6.8,0]])
+			d["name"] = ["Malowanie pokoju","Malowanie dwóch pokoi","Malowanie kuchni","Malowanie łazienki","Malowanie kuchni i pokoju","Malowanie łazienki i kuchni"][variant]
+			d["rooms"] = rooms
+			d["tasks"] = tasks
+			d["pay"] = (530 if rooms.size() == 2 else 390) + zone*210 + 10*rng.randi_range(0,18)
+			d["cost"] = 115 + zone*45 + 5*rng.randi_range(0,13)
+			d["rep"] = (2 if rooms.size() == 2 else 1) + zone
+			var scopes: Array = ["Malowanie"] if rooms.size() == 1 else ["Malowanie","Malowanie"]
+			var trades: Array = [0] if rooms.size() == 1 else [0,0]
+			var surface_roll := scope_rng.randi_range(1,100)
+			if surface_roll <= 34:
+				var surface := scope_rng.randi_range(0,rooms.size()-1)
+				var insert_at := surface*2 + 1
+				if surface_roll <= 18:
+					tasks.insert(insert_at,["Nałóż gładź na ściany",surface,6.0,0])
+					tasks.insert(insert_at+1,["Wyszlifuj gładź",surface,4.2,0])
+					scopes[surface] = "Gładź i malowanie"
+					d["name"] = "Gładź i malowanie"
+					d["pay"] += 110
+				else:
+					tasks.insert(insert_at,["Nałóż tynk",surface,8.4,0])
+					tasks.insert(insert_at+1,["Wyrównaj tynk",surface,5.5,0])
+					scopes[surface] = "Tynkowanie i malowanie"
+					d["name"] = "Tynkowanie i malowanie"
+					d["pay"] += 150
+				# Hand-finishing is part of the starter kit. Keep every paint-only
+				# starter quote cheaper than the 185 zł shopping reserve.
+				d["cost"] = mini(180+45*zone,int(d.cost)+15)
+			d["room_scopes"] = scopes
+			d["room_trades"] = trades
+		else:
+			d["pay"] += 20*rng.randi_range(-10,13)
+			d["cost"] += 10*rng.randi_range(-5,7)
+			if t == 1:
+				flooring_scope(d,scope_rng)
+			elif t == 2:
+				var tiled_room := "Kuchnia" if rng.randi_range(0,1) == 0 else "Łazienka"
+				d["name"] = "Płytki w kuchni" if tiled_room == "Kuchnia" else "Płytki w łazience"
+				d["rooms"] = [tiled_room]
+				d["room_scopes"] = ["Układanie płytek"]
+				d["room_trades"] = [2]
+				d["tasks"] = [["Wyrównaj podłoże",0,7.0,2],["Dotnij i ułóż płytki",0,13.0,2],["Zafuguj narożniki",0,9.0,2]]
+	if away(): d["pay"] += maxi(80,roundi(int(d.pay)*0.12/10)*10)
+	detail_cache[id] = d
+	return d
+
+
+func referral_id() -> int:
+	if referral.is_empty() or float(referral.until) <= market_time: return -1
+	return int(referral.id)
+
+func is_referral(id: int) -> bool:
+	return id >= LOT_START and id == referral_id()
+
+func referral_key(id: int) -> float:
+	return float(referral.until) if is_referral(id) else -1.0
+
+func restore_referral(record: Dictionary) -> void:
+	referral.clear()
+	last_new_referral = -1
+	referral_count = maxi(0,int(record.get("referral_count",0)))
+	jobs_since_referral = maxi(0,int(record.get("jobs_since_referral",0)))
+	var data: Variant = record.get("referral",{})
+	if not data is Dictionary or data.is_empty(): return
+	var id := int(data.get("id",-1))
+	var until := float(data.get("until",0.0))
+	if id < LOT_START or not valid_job(id) or until <= market_time: return
+	if is_build_site(lot_id(id)) != (trade_id(id)==4): return
+	if not zone_open(district_for_job(id)): return
+	var quote := parse_saved_quote(data.get("quote",{}))
+	if not quote.is_empty() and not String(quote.get("referral_from","")).is_empty():
+		referral = {"id":id,"until":until,"quote":quote}
+
+func suggested_addresses(source: int) -> Array[int]:
+	var origin: Dictionary = layout.LOTS[source]
+	var p := Vector2(origin.x,origin.y)
+	var candidates: Array = []
+	var occupied: Array[int] = []
+	for offer in market:
+		if quote_visible(offer): occupied.append(lot_for_job(offer))
+	var source_district := lot_district(source)
+	for k in range(lot_count()):
+		var lot: Dictionary = layout.LOTS[k]
+		if k == source or k in occupied or is_build_site(k) or not zone_open(lot_district(k)): continue
+		var distance := p.distance_to(Vector2(lot.x,lot.y))
+		var same_district := lot_district(k) == source_district
+		if distance <= REFERRAL_RADIUS or (same_district and district_rep(source_district) >= 8):
+			var preference := (20.0 if int(lot.kind) == 3 else 0.0) + (1000.0 if not same_district else 0.0)
+			candidates.append([distance+preference,k])
+	candidates.sort_custom(func(a: Array,b: Array) -> bool: return a[0] < b[0])
+	var result: Array[int] = []
+	for entry in candidates: result.append(int(entry[1]))
+	return result
+
+func referral_chance_for_rep(rep: int) -> int:
+	# Reputation replaces some public offers, never all. A local score of 8
+	# unlocks an occasional customer lead; 30 points gives a substantial share.
+	if rep >= 50: return 92
+	return mini(65,floori(maxi(0,rep-7)*1.5))
+
+func activate_referral(id: int, from_label: String, after_job: bool) -> void:
+	var quote := details(id).duplicate(true)
+	quote["pay"] += maxi(60,roundi(int(quote.pay)*.08/10)*10)
+	quote["rep"] += 1
+	quote["referral_from"] = from_label
+	referral = {"id":id,"until":market_time+REFERRAL_WINDOW,"quote":quote}
+	referral_count += 1
+	jobs_since_referral = 0
+	if after_job: last_new_referral = id
+
+func try_referral(source: int, from_label: String) -> void:
+	jobs_since_referral += 1
+	if referral_id() >= 0: return
+	var live_public := 0
+	for candidate in market:
+		if quote_visible(candidate): live_public += 1
+	# Don't push an already advertised public offer off the board.
+	if live_public >= 3: return
+	var source_district := district_for_job(source)
+	var local := district_rep(source_district)
+	var rng := wave_rng(market_cycle(),jobs_done*13 + 19011)
+	if referral_count > 0:
+		var cooldown := 1 if local >= 12 else 2
+		var guarantee := 2 if local >= 20 else (3 if local >= 12 else 4)
+		if jobs_since_referral < cooldown: return
+		if jobs_since_referral < guarantee and rng.randi_range(1,100) > mini(90,40+referral_chance_for_rep(local)): return
+	var recent_trade := trade_id(source)
+	var trades: Array[int] = [0]
+	if recent_trade in [1,2] and can_trade(recent_trade) and rng.randi_range(0,2) != 0:
+		trades.push_front(recent_trade)
+	var addresses := suggested_addresses(lot_for_job(source))
+	# Address order keeps the reputation benefit local, even when the previous trade
+	# can be repeated only just across a district boundary. No gear/cash exceptions.
+	for k in addresses:
+		for trade in trades:
+			var id := LOT_START + k + trade*lot_count()
+			if int(last_closed.get(str(id),-1)) == market_cycle() or not missing_requirements(id).is_empty(): continue
+			activate_referral(id,from_label,true)
+			return
+
+func market_cycle() -> int: return floori(market_time/WINDOW)
+
+func market_district_order(options: Array[int],offset: int,used: Array[int]) -> Array[int]:
+	var order: Array[int] = []
+	if options.is_empty(): return order
+	var rotation := posmod(market_wave+career_seed+offset,options.size())
+	for i in range(options.size()): order.append(options[(i+rotation)%options.size()])
+	# Spread simultaneous offers across districts without distorting the long-term
+	# rotation. A live referral already counts as a slot in its own district.
+	var ordered: Array[int] = []
+	for z in order:
+		if z not in used: ordered.append(z)
+	for z in order:
+		if z in used: ordered.append(z)
+	return ordered
+
+func add_market_slot(t: int,options: Array[int],offset: int,rng: RandomNumberGenerator,selected: Array[int],stop_at: int,affordable := false,respect_dominance := true) -> bool:
+	var used: Array[int] = []
+	for k in selected: used.append(lot_district(k))
+	if referral_id() >= 0: used.append(district_for_job(referral_id()))
+	for z in market_district_order(options,offset,used):
+		var player_rep := district_rep(z)
+		var dominant := maxi(player_rep,max_rival_district_rep(z)) >= 50
+		if respect_dominance and dominant and rng.randi_range(1,100) > 8:
+			# Strong local names get most leads privately. Convert the slot only
+			# if our company qualifies; a rival's lead is not on our map.
+			if player_rep >= 50 and jobs_done > 0 and referral_id() < 0:
+				if add_quote(t,z,rng,selected,stop_at,true) or (t != 0 and add_quote(0,z,rng,selected,stop_at,true)):
+					var id := int(market.keys().back())
+					activate_referral(id,"Mieszkańcy · "+zone_name(z),false)
+					market.erase(id)
+					return true
+			continue
+		if add_quote(t,z,rng,selected,stop_at,affordable): return true
+	return false
+
+func reserve_district_referral() -> void:
+	if referral_count == 0 or referral_id() >= 0: return
+	var rng := wave_rng(market_wave,4811)
+	for candidate in market.keys():
+		var id := int(candidate)
+		var t := trade_id(id)
+		if id < LOT_START or t > 2 or not quote_visible(id): continue
+		var player_rep := district_rep(district_for_job(id))
+		if player_rep >= 50: continue # the 50+ conversion was already rolled for this slot
+		var chance := referral_chance_for_rep(player_rep)
+		if chance <= 0 or rng.randi_range(1,100) > chance or not missing_requirements(id).is_empty(): continue
+		# This is a new wave, so it hasn't advertised its public offers yet.
+		# Keep the address and proposal, moving this one slot to the private list.
+		activate_referral(id,"Mieszkańcy · "+zone_name(district_for_job(id)),false)
+		market.erase(id)
+		return
+
+func refresh_market() -> void:
+	var wave := market_cycle()
+	if market_wave == wave: return
+	market_wave = wave
+	market.clear()
+	detail_cache.clear()
+	var rng := wave_rng(wave,0)
+	var slots := rng.randi_range(2,3)
+	var selected: Array[int] = []
+	var tutorial := jobs_done == 0 and wave == 0 and 0 not in completed and job != 0
+	if tutorial:
+		market[0] = int(WINDOW)
+		selected.append(TUTORIAL_LOTS[0])
+		add_quote(0,0,rng,selected,int(WINDOW))
+	else:
+		add_market_slot(0,unlocked,0,rng,selected,int(WINDOW))
+	var ready: Array[int] = []
+	var locked: Array[int] = []
+	for t in range(1,TRADES.size()):
+		if can_trade(t): ready.append(t)
+		elif t < 4 or not build_districts().is_empty(): locked.append(t)
+	while market.size()+int(referral_id() >= 0) < slots:
+		var slot := market.size()+int(referral_id() >= 0)
+		var t := 0
+		if not ready.is_empty() and (not tutorial or slot > 1):
+			t = ready[(wave+slot-1) % ready.size()]
+		var preview_chance := 60 if tutorial else (30 if slot == 2 else 22)
+		if not locked.is_empty() and rng.randi_range(1,100) <= preview_chance and (not tutorial or slot > 1) and (ready.is_empty() or slot > 1):
+			t = locked[rng.randi_range(0,locked.size()-1)]
+		var options := unlocked if t != 4 else build_districts()
+		if not add_market_slot(t,options,slot,rng,selected,50-slot*3+rng.randi_range(0,5)):
+			if not add_market_slot(0,unlocked,slot,rng,selected,51-slot*3): break
+	if not tutorial: reserve_district_referral()
+
+func add_quote(t: int,z: int,rng: RandomNumberGenerator,selected: Array[int],stop_at: int,affordable := false) -> bool:
+	var start := rng.randi_range(0,lot_count()-1)
+	for retry in range(lot_count()):
+		var k := (start+retry) % lot_count()
+		if lot_district(k) != z or k in selected or (t == 4) != is_build_site(k): continue
+		if referral_id() >= 0 and lot_for_job(referral_id()) == k: continue
+		if active and lot_for_job(job) == k: continue
+		var id := LOT_START + t*lot_count()+k
+		if int(last_closed.get(str(id),-1)) == market_wave: continue
+		if affordable and not missing_requirements(id).is_empty(): continue
+		market[id] = stop_at
+		selected.append(k)
+		return true
+	return false
+
+func lot_for_job(id: int) -> int:
+	return int(TUTORIAL_LOTS[id]) if id >= 0 and id < LOT_START else lot_id(id)
+
+func quote_visible(id: int) -> bool:
+	var phase := fposmod(market_time,WINDOW)
+	return id != job and id not in completed and phase < float(market.get(id,0)) and int(last_closed.get(str(id),-1)) != market_wave
+
+func ensure_actionable() -> void:
+	if active: return
+	var referred := referral_id()
+	if referred >= 0 and missing_requirements(referred).is_empty(): return
+	for id in market:
+		if quote_visible(id) and missing_requirements(id).is_empty(): return
+	# Just like the main board, the emergency low-cost offer can originate in
+	# any open district. Check the actual budget rather than guessing by district.
+	for id in market.keys():
+		if not quote_visible(id): market.erase(id)
+	var occupied: Array[int] = []
+	for id in market: occupied.append(lot_for_job(id))
+	var rng := wave_rng(market_wave,market.size()+2)
+	var limit := 3-int(referred >= 0)
+	# If all slots are unworkable, reserve one for the emergency quote.
+	if market.size() >= limit:
+		market.erase(market.keys().back())
+		occupied.pop_back()
+	if not add_market_slot(0,unlocked,0,rng,occupied,int(WINDOW),true) and not add_market_slot(0,unlocked,0,rng,occupied,int(WINDOW),true,false):
+		# Every affordable address can be used up in a single very fast wave.
+		market_time = float(market_wave+1)*WINDOW
+		refresh_market()
+
+func is_build_site(k: int) -> bool:
+	return k in layout.BUILD_PLOTS
+
+func left(id: int) -> int:
+	if not valid_job(id) or (active and job == id) or id in completed: return 0
+	if is_referral(id): return maxi(0,ceili(float(referral.until)-market_time))
+	refresh_market()
+	ensure_actionable()
+	if not quote_visible(id): return 0
+	return maxi(0,ceili(float(market.get(id,0)) - fposmod(market_time,WINDOW)))
+
+func remote_travel() -> int:
+	return roundi(COMMUTE*.65) if home_van_level == 2 else COMMUTE
+
+func commute_rate() -> int:
+	if not away(): return 0
+	if not branch: return remote_travel()
+	return LOCAL_TRAVEL if branch_van_level == 0 else 0
+
+func customer_supplies(id: int, list_cost: int) -> bool:
+	# Keeps a basic job feasible even when an old save has an empty cash reserve.
+	return valid_job(id) and trade_id(id) == 0 and list_cost + commute_rate() > cash and cash < RESERVE + commute_rate()
+
+func material_quote(id: int) -> int:
+	if not valid_job(id): return 0
+	if active and job == id: return material_paid-travel_paid
+	var cost := int(details(id).get("cost",0))
+	var discounted := cost - floori(float(cost*WHOLESALE_RATES[wholesale])/100.0)
+	return 0 if customer_supplies(id,discounted) else discounted
+
+func travel_fee(id: int = -1) -> int:
+	if id < 0: return commute_rate()
+	if not valid_job(id): return 0
+	if active and job == id: return travel_paid
+	var cost := int(details(id).get("cost",0))
+	var discounted := cost - floori(float(cost*WHOLESALE_RATES[wholesale])/100.0)
+	return 0 if customer_supplies(id,discounted) else commute_rate()
+
+func materials(id: int) -> int:
+	return material_quote(id) + travel_fee(id)
+
+func rival_take() -> void:
+	if jobs_done == 0 or (away() and not branch): return
+	if fposmod(market_time,WINDOW) < 20.0 or market_wave == rival_wave or market_wave % 2 != 1: return
+	var rng := wave_rng(market_wave,41)
+	var rival := rng.randi_range(0,1)
+	var zone := rng.randi_range(0,zone_count()-1)
+	rival_wave = market_wave
+	# Each rival has its own private lead. Those leads do not consume the player's
+	# referral or the same public listing, even when both firms know the district.
+	if rng.randi_range(1,100) <= referral_chance_for_rep(rival_district_rep(zone,rival)):
+		var referral_district := rival_key(zone,rival)
+		rival_wins[referral_district] = mini(42,int(rival_wins.get(referral_district,0))+2)
+		return
+	var doable := 0
+	for id in market:
+		if quote_visible(id) and missing_requirements(id).is_empty(): doable += 1
+	for id in market.keys():
+		if not quote_visible(id) or id < LOT_START or is_referral(id) or district_for_job(id) != zone: continue
+		# Never take the last job the player can do.
+		if doable <= 1 and missing_requirements(id).is_empty(): continue
+		market[id] = 0
+		var key := rival_key(zone,rival)
+		rival_wins[key] = mini(42,int(rival_wins.get(key,0))+1)
+		return
+
+func offers() -> Array[int]:
+	refresh_market()
+	ensure_actionable()
+	rival_take()
+	var ids: Array[int] = []
+	if referral_id() >= 0: ids.append(referral_id())
+	for id in market:
+		if quote_visible(id) and id not in ids: ids.append(id)
+	return ids
+
+func next_wave() -> int: return ceili(WINDOW-fposmod(market_time,WINDOW))
+
+func job_tools(id: int) -> Array[int]:
+	var needed: Array[int] = []
+	if not valid_job(id): return needed
+	needed.assign(TRADE_TOOLS[trade_id(id)])
+	var d := details(id)
+	for task in d.get("tasks",[]):
+		if task.size() <= 3: continue
+		var tool := int(task[3])
+		if tool > 0 and tool not in needed: needed.append(tool)
+	return needed
+
+func non_cash_requirements(id: int) -> Array[String]:
+	var missing: Array[String] = []
+	if not valid_job(id): return missing
+	var t := trade_id(id)
+	for tool_id in job_tools(id):
+		if tool_id in gear: continue
+		for x in GEAR:
+			if int(x.id) == tool_id:
+				missing.append(str(x.name))
+				break
+	if t == 4:
+		if reputation < 22: missing.append("22 pkt reputacji")
+	if id >= LOT_START:
+		var zone := district_for_job(id)
+		if not zone_open(zone): missing.append("Odblokuj: " + zone_name(zone))
+	if id < LOT_START and reputation < int(JOBS[id].gate):
+		missing.append("%d pkt reputacji" % JOBS[id].gate)
+	return missing
+
+func missing_requirements(id: int) -> Array[String]:
+	var missing := non_cash_requirements(id)
+	var cost := materials(id)
+	if cash < cost: missing.append("Budżet: %d zł (brakuje %d zł)" % [cost,cost-cash])
+	return missing
+
+func can_begin(id: int) -> bool:
+	return not active and left(id) > 0 and missing_requirements(id).is_empty()
+
+func begin(id: int) -> bool:
+	if not can_begin(id): return false
+	snapshot_job_cost(id)
+	cash -= material_paid
+	var from_referral := is_referral(id)
+	open_job(id)
+	if from_referral: referral.clear()
+	return true
+
+func snapshot_job_cost(id: int) -> void:
+	travel_paid = travel_fee(id)
+	material_paid = material_quote(id) + travel_paid
+
+func open_job(id: int, quote: Dictionary = {}) -> void:
+	original_details = (details(id) if quote.is_empty() else quote).duplicate(true)
+	job = id
+	active = true
+	progress.clear()
+	for _t in original_details.tasks: progress.append(0.0)
+
+func hire() -> bool:
+	if staffed() >= (3 if branch and away() else 1) or not can_spend(HIRE_COST) or reputation < HIRE_MIN_REP: return false
+	cash -= HIRE_COST
+	staff = staffed()+1
+	helper = true
+	return true
+
+func upgrade() -> bool:
+	if upgraded or not can_spend(UPGRADE_COST): return false
+	cash -= UPGRADE_COST
+	upgraded = true
+	return true
+
+func equip_crew() -> bool:
+	if not helper or crew_kit != 0 or not can_spend(KIT_COST): return false
+	cash -= KIT_COST
+	crew_kit = 1
+	return true
+
+func upgrade_crew() -> bool:
+	if crew_kit != 1 or not can_spend(CREW_PRO_COST): return false
+	cash -= CREW_PRO_COST
+	crew_kit = 2
+	return true
+
+func crew_ready() -> bool:
+	return helper and crew_kit > 0
+
+func available(i: int) -> bool:
+	if not active or i < 0 or i >= progress.size() or progress[i] >= 1.0: return false
+	var tasks: Array = details(job).tasks
+	for before in range(i):
+		if (trade_id(job) == 4 or tasks[before][1] == tasks[i][1]) and progress[before] < 1.0: return false
+	return true
+
+func step(dt: float, player: int, crew: int) -> void:
+	if not active: return
+	var p := available(player)
+	var h := available(crew) and (crew_can_do(crew) or (p and player == crew and can_team_up(crew)))
+	if p and h:
+		if player == crew:
+			h = can_team_up(crew)
+		elif shared_tool_busy(player,crew):
+			h = false
+	if p and h: parallel_time += dt
+	if p:
+		var rate := tool_speed(task_tool(player))
+		if h and player == crew:
+			rate *= 1.55 if crew_kit < 2 and tool_level(7) < 2 else 1.70
+		progress[player] = minf(1.0, progress[player] + dt * rate / float(original_details.tasks[player][2]))
+	if h and (not p or crew != player):
+		var tool := task_tool(crew)
+		var rate := .8*tool_speed(tool)
+		if tool <= 0 and crew_kit == 2: rate = 1.15
+		elif tool > 0 and tool_level(7) == 2: rate *= 1.25
+		progress[crew] = minf(1.0, progress[crew] + dt * rate / float(original_details.tasks[crew][2]))
+
+func ready_to_invoice() -> bool:
+	if not active: return false
+	for v in progress:
+		if v < 1.0: return false
+	return true
+
+func invoice() -> int:
+	if not ready_to_invoice(): return 0
+	var finished := job
+	var closed_quote := details(job)
+	var from_label := str(closed_quote.get("client",""))
+	var ordinary := not closed_quote.has("referral_from")
+	last_new_referral = -1
+	var reward: int = closed_quote.pay
+	cash += reward
+	reputation += int(closed_quote.rep)
+	local_rep += int(closed_quote.rep)
+	var zone_key := str(district_for_job(finished))
+	district_points[zone_key] = district_rep(int(zone_key))+int(closed_quote.rep)
+	jobs_done += 1
+	if away(): away_jobs += 1
+	if job < LOT_START:
+		completed.append(job)
+	else:
+		last_closed[str(job)] = market_cycle()
+	last_material = material_paid-travel_paid
+	last_travel = travel_paid
+	material_paid = 0
+	travel_paid = 0
+	legacy_active = false
+	original_details.clear()
+	job = -1
+	active = false
+	progress.clear()
+	refresh_market()
+	ensure_actionable()
+	if ordinary: try_referral(finished,from_label)
+	return reward
+
+func parse_saved_quote(saved: Variant) -> Dictionary:
+	if not saved is Dictionary: return {}
+	if not saved.get("tasks") is Array or saved.tasks.is_empty() or saved.tasks.size() > 6: return {}
+	if not saved.get("rooms") is Array or saved.rooms.is_empty() or saved.rooms.size() > 2: return {}
+	if not saved.has("pay") or not saved.has("rep") or not saved.has("name") or not saved.has("client"): return {}
+	var d: Dictionary = saved.duplicate(true)
+	for key in ["pay","rep","gate","cost","trade"]:
+		if d.has(key): d[key] = maxi(0,int(d[key]))
+	for i in range(d.tasks.size()):
+		var task: Variant = d.tasks[i]
+		if not task is Array or task.size() < 3: return {}
+		var normalized: Array = [str(task[0]),clampi(int(task[1]),0,1),maxf(.1,float(task[2]))]
+		if task.size() > 3:
+			normalized.append(clampi(int(task[3]),-1,6))
+		d.tasks[i] = normalized
+	if d.has("room_trades"):
+		if d.room_trades is Array and d.room_trades.size() == d.rooms.size():
+			for i in range(d.room_trades.size()): d.room_trades[i] = clampi(int(d.room_trades[i]),0,TRADES.size()-1)
+		else:
+			d.erase("room_trades")
+	if d.has("room_scopes"):
+		if d.room_scopes is Array and d.room_scopes.size() == d.rooms.size():
+			for i in range(d.room_scopes.size()): d.room_scopes[i] = str(d.room_scopes[i])
+		else:
+			d.erase("room_scopes")
+	return d
+
+func snapshot() -> Dictionary:
+	refresh_market()
+	ensure_actionable()
+	var records := city_records.duplicate(true)
+	records[str(city_id)] = capture_city_record()
+	return {"version":SAVE_VERSION,"city_id":home_city,"current_city":city_id,"company_name":company_name,"campaign_level":campaign_level,
+		"van":van,"home_van_level":home_van_level,"branch_van_level":branch_van_level,"wholesale":wholesale,"expanded":expanded,"branch":branch,"away_jobs":away_jobs,"city_records":records,"travel_paid":travel_paid,"gear":gear.duplicate(),"pro_tools":pro_tools.duplicate(),"unlocked":unlocked.duplicate(),"material_paid":material_paid,
+		"career_seed":career_seed,"market_wave":market_wave,"market_board":market_board(),"active_quote":original_details.duplicate(true) if active else {},
+		"legacy_active":legacy_active,"market_time":market_time,"saved_at":Time.get_unix_time_from_system(),"ladder":ladder,"renovation":renovation,"last_closed":last_closed.duplicate(),"jobs_done":jobs_done,"job":job,"completed":completed.duplicate(),"cash":cash,"reputation":reputation,"helper":helper,"crew_kit":crew_kit,"upgraded":upgraded,"active":active,"progress":progress.duplicate(),"parallel_time":parallel_time,"crew_until":crew_until,"local_rep":local_rep,"equipment":equipment_record(),"branch_events":branch_events.duplicate()}
+
+func restore(d: Dictionary) -> void:
+	var version := int(d.get("version",0))
+	if version < 1 or version > SAVE_VERSION: return
+	var stored_city := int(d.get("city_id",0)) if version >= 5 else 0
+	if not use_city(stored_city): use_city(0)
+	legacy_districts = version < 11
+	campaign_level = clampi(int(d.get("campaign_level",0)),0,3)
+	van = version >= 8 and bool(d.get("van",false))
+	home_van_level = clampi(int(d.get("home_van_level",int(van))),0,2)
+	branch_van_level = clampi(int(d.get("branch_van_level",0)),0,2)
+	wholesale = clampi(int(d.get("wholesale",0)),0,2) if version >= 8 else 0
+	expanded = van and bool(d.get("expanded",false))
+	branch = expanded and bool(d.get("branch",false))
+	away_jobs = maxi(0,int(d.get("away_jobs",0))) if expanded else 0
+	var stored_records: Variant = d.get("city_records",{}) if version >= 8 else {}
+	city_records.clear()
+	if stored_records is Dictionary:
+		for key in ["0","1"]:
+			var entry: Variant = stored_records.get(key,{})
+			if entry is Dictionary: city_records[key] = entry.duplicate(true)
+	if expanded and int(d.get("current_city",home_city)) == expansion_city():
+		load_city_layout(expansion_city())
+	if version >= 6:
+		career_seed = clampi(int(d.get("career_seed", career_seed)),1,2147483648)
+	company_name = Cities.clean_name(str(d.get("company_name",DEFAULT_COMPANY)))
+	if company_name.is_empty(): company_name = DEFAULT_COMPANY
+	var now := Time.get_unix_time_from_system()
+	market_time = maxf(0.0,float(d.get("market_time",0))) + clampf(now - float(d.get("saved_at",now)),0.0,86400.0)
+	ladder = bool(d.get("ladder",false))
+	renovation = ladder and bool(d.get("renovation",false))
+	gear = []
+	unlocked = [0]
+	for v in d.get("gear",[]):
+		var gear_id := int(v)
+		if gear_id >= 1 and gear_id <= 7 and gear_id not in gear: gear.append(gear_id)
+	if version < 4:
+		if ladder: gear.append(1)
+		if renovation: gear.append(2)
+		if ladder and int(d.get("reputation",0)) >= 3: unlocked.append(1)
+		if renovation and int(d.get("reputation",0)) >= 8: unlocked.append(2)
+	else:
+		restore_zones(d.get("unlocked",[0]))
+	if legacy_districts:
+		for key in city_records:
+			var record: Dictionary = city_records[key]
+			if not record.has("unlocked"): continue
+			var data: Array[int] = []
+			for z in record.unlocked: data.append(int(z))
+			var city_layout: Script = load(Cities.PLAYABLE[int(key)].layout)
+			for z in range(3,city_layout.DISTRICT_OLD_ZONE.size()):
+				if int(city_layout.DISTRICT_OLD_ZONE[z]) in data: data.append(z)
+			record["unlocked"] = data
+		legacy_districts = false
+	pro_tools.clear()
+	var saved_pro: Variant = d.get("pro_tools",[])
+	if saved_pro is Array:
+		for item in saved_pro:
+			var tool := int(item)
+			if tool in gear and tool not in pro_tools: pro_tools.append(tool)
+	material_paid = maxi(0,int(d.get("material_paid",0))) if version >= 4 else 0
+	travel_paid = clampi(int(d.get("travel_paid",0)),0,material_paid) if version >= 8 else 0
+	market_wave = -1
+	market.clear()
+	detail_cache.clear()
+	legacy_active = false
+	original_details.clear()
+	var saved_closed: Variant = d.get("last_closed",{}) if version >= 4 else {}
+	last_closed = saved_closed.duplicate() if saved_closed is Dictionary else {}
+	jobs_done = maxi(0,int(d.get("jobs_done",0)))
+	cash = maxi(0,int(d.get("cash",0)))
+	reputation = maxi(0,int(d.get("reputation",0)))
+	helper = bool(d.get("helper",false))
+	upgraded = bool(d.get("upgraded",false))
+	crew_kit = clampi(int(d.get("crew_kit",1 if version == 1 and helper else 0)),0,2)
+	parallel_time = maxf(0.0,float(d.get("parallel_time",0)))
+	if version >= 9: restore_referral(city_records.get(str(city_id),{}))
+	else: restore_referral({})
+	var id := int(d.get("job",-1))
+	completed.clear()
+	active = false
+	job = -1
+	progress.clear()
+	if version == 1:
+		for i in range(clampi(id,0,3)): completed.append(i)
+	else:
+		var packages: Variant = d.get("completed",[])
+		if packages is Array:
+			for item in packages:
+				var candidate := int(item)
+				if candidate >= 0 and candidate < JOBS.size() and candidate not in completed: completed.append(candidate)
+	if version < 3: jobs_done = completed.size()
+	if version >= 7:
+		restore_board(d.get("market_board",[]),int(d.get("market_wave",-1)))
+	if d.get("active",false) and valid_job(id) and (version >= 3 or id < (3 if version == 1 else LOT_START)) and id not in completed:
+		legacy_active = version < 4 or bool(d.get("legacy_active",false))
+		var quote := previous_details(id)
+		if legacy_active:
+			quote = old_details(id,true).duplicate(true)
+			quote["rooms"] = previous_rooms(id,quote)
+			quote["trade"] = trade_id(id)
+		if version >= 6:
+			var saved_quote := parse_saved_quote(d.get("active_quote",{}))
+			if not saved_quote.is_empty(): quote = saved_quote
+		open_job(id,quote)
+		var saved: Variant = d.get("progress",[])
+		if saved is Array and saved.size() == progress.size():
+			for i in range(progress.size()): progress[i] = clampf(float(saved[i]),0,1)
+
+	if version >= 10:
+		restore_equipment(d.get("equipment",{}))
+		local_rep = maxi(0,int(d.get("local_rep",0)))
+		restore_rivals(city_records.get(str(city_id),{}))
+		crew_until = float(d.get("crew_until",-1.0)) if active else -1.0
+		branch_events.clear()
+		for value in d.get("branch_events",[]): branch_events.append(str(value))
+	else:
+		crew_until = -1.0
+		restore_rivals({})
+		local_rep = reputation if not away() else 0
+		staff = int(helper)
+		if away():
+			var home: Dictionary = city_records.get(str(home_city),{})
+			home["local_rep"] = reputation
+			if branch:
+				home["equipment"] = equipment_record()
+				home["completed"] = completed.duplicate()
+			city_records[str(home_city)] = home
+			if branch and not active:
+				restore_equipment({})
+				completed.clear()

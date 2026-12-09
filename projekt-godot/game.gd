@@ -1,0 +1,1955 @@
+extends Node2D
+
+const State = preload("res://state.gd")
+const Cities = preload("res://city_catalog.gd")
+const Shop = preload("res://monetization.gd")
+const SAVE = "user://crew_v1.json"
+const BACKDROP = preload("res://art/backdrop.svg")
+const LAST_CITY = "user://crew_last_city.json"
+const FONT_BOLD = preload("res://art/UI-Bold.ttf")
+const PANEL = Color("#26394d")
+const PANEL2 = Color("#354a62")
+const TEXT = Color("#fff9f2")
+const MUTED = Color("#bdccdc")
+const GOLD = Color("#ffbb78")
+const MINT = Color("#8de2cf")
+const DARK = Color("#182738")
+const ROOMS = [Rect2(38,226,404,156),Rect2(38,399,404,156)]
+const STATIONS = [Vector2(255,302),Vector2(255,478)]
+const CROSS_X = 404.0
+const SCREEN = Vector2(480,840)
+var map_view := Rect2(Vector2.ZERO,SCREEN)
+const WORLD := Vector2(1440,1160)
+const MAX_ZOOM := 2.70
+const START_VIEW: Vector2 = State.Layout.START_VIEW
+const NAME_FIELD := Rect2(44,253,392,58)
+var sheet_mode := ""
+var sheet_wave := -1
+var sheet_referral_key := -1.0
+var sheet_quote: Dictionary = {}
+var sheet_progress := 0.0
+var sheet_area := Rect2()
+var pin_bounds: Array[Rect2] = []
+var last_board_size := Vector2.ZERO
+var overview_mode := false
+var has_career := false
+var map_art: Texture2D
+var company_edit: LineEdit
+var selected_city := 0
+var company_mode := "new"
+var careers: Dictionary = {}
+var picker_page := 0
+const CITY_PAGE_SIZE := 2
+var zone_shapes: Array = []
+var zone_lines: Array = []
+var shaped_cam := Vector2(-100,-100)
+var shaped_zoom := -1.0
+const ZONE_LOCK := 500
+const BASE_ID := 510
+const SHOP_ID := 511
+var cam := START_VIEW
+var zoom := 0.64
+var touches: Dictionary = {}
+var gesture_started := Vector2.ZERO
+var gesture_moved := false
+var mouse_map := false
+var paused_at := 0.0
+var present_offer := -1
+var market_second := -1
+var shop_tab := 0
+var base_tab := 0
+var rank_zone := -1
+var traffic: Array = []
+var focus := -1
+var state = State.new()
+var shop = Shop.new()
+var screen := "city"
+var pos := Vector2(399,347)
+var destination := pos
+var worker := Vector2(398,347)
+var working := -1
+var crew_task := -1
+var wanted_task := -1
+var toast := ""
+var toast_t := 0.0
+var branch_toast := ""
+var branch_toast_t := 0.0
+var last_branch_tick := -1
+var elapsed := 0.0
+var save_t := 0.0
+var payout := 0
+var finished_name := ""
+var receipt_referral := -1
+var hits: Array = []
+var font: Font = preload("res://art/UI-Regular.ttf")
+var qa := false
+
+func _ready() -> void:
+	qa = "--qa-shot" in OS.get_cmdline_user_args() or "--qa-input" in OS.get_cmdline_user_args()
+	setup_name_field()
+	update_layout()
+	if not qa:
+		load_game()
+		shop.restore_debug()
+	else:
+		has_career = true
+		reload_map()
+	if "--qa-shot" in OS.get_cmdline_user_args():
+		state.reputation = 6
+		state.cash = 3450
+		state.hire()
+		state.equip_crew()
+		state.open_job(2)
+		focus = 2
+		screen = "play"
+		crew_task = 0
+		worker = STATIONS[0]
+		state.progress[0] = 0.43
+		pos = STATIONS[1] + Vector2(15,10)
+		destination = pos
+
+func setup_name_field() -> void:
+	company_edit = LineEdit.new()
+	company_edit.position = NAME_FIELD.position
+	company_edit.size = NAME_FIELD.size
+	company_edit.placeholder_text = "Np. Ekipa Przemka"
+	company_edit.max_length = 28
+	company_edit.clear_button_enabled = true
+	company_edit.virtual_keyboard_enabled = true
+	company_edit.add_theme_font_override("font",font)
+	company_edit.add_theme_font_size_override("font_size",20)
+	company_edit.add_theme_color_override("font_color",TEXT)
+	company_edit.add_theme_color_override("font_placeholder_color",MUTED)
+	for key in ["normal","focus"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("#1d2a39") if key == "normal" else Color("#243749")
+		style.border_color = Color("#506b82") if key == "normal" else MINT
+		style.set_border_width_all(1 if key == "normal" else 2)
+		style.set_corner_radius_all(12)
+		style.content_margin_left = 14
+		style.content_margin_right = 14
+		company_edit.add_theme_stylebox_override(key,style)
+	company_edit.text_submitted.connect(func(_value: String): dispatch("save_company"))
+	company_edit.hide()
+	add_child(company_edit)
+
+func city_save(id: int) -> String:
+	return SAVE if id == 0 else "user://crew_%s.json" % Cities.PLAYABLE[id].key
+
+func read_data(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path): return {}
+	var decoded: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return decoded if decoded is Dictionary else {}
+
+func write_data(path: String, value: Dictionary) -> bool:
+	var f := FileAccess.open(path + ".tmp",FileAccess.WRITE)
+	if f == null: return false
+	f.store_string(JSON.stringify(value,"",true,true))
+	f.close()
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(path + ".tmp"),ProjectSettings.globalize_path(path)) == OK
+
+func load_game() -> void:
+	var remembered := int(read_data(LAST_CITY).get("city_id",0))
+	if Cities.valid(remembered) and resume_city(remembered): return
+	if remembered != 0 and resume_city(0): return
+	open_picker()
+
+func resume_city(id: int) -> bool:
+	if not Cities.valid(id): return false
+	var d := read_data(city_save(id))
+	if int(d.get("version",0)) not in range(1,State.SAVE_VERSION+1) or int(d.get("city_id",0)) != id: return false
+	var next := State.new()
+	next.restore(d)
+	if next.home_city != id: return false
+	enter_career(next)
+	return true
+
+func save_game() -> bool:
+	if qa: return true
+	if not has_career: return false
+	return write_data(city_save(state.home_city),state.snapshot())
+
+func reload_map() -> void:
+	var url: String = Cities.PLAYABLE[state.city_id].art
+	map_art = load(url) as Texture2D
+	cam = state.layout.START_VIEW
+	overview_mode = false
+	zoom = start_zoom()
+	clamp_map()
+	shaped_zoom = -1
+	init_traffic()
+	site_map_key = -1
+
+func enter_career(next: RefCounted) -> void:
+	state = next
+	state.tick_branches(false)
+	branch_toast_t = 0.0
+	last_branch_tick = -1
+	base_tab = 0
+	has_career = true
+	if not qa: write_data(LAST_CITY,{"city_id":state.home_city})
+	reload_map()
+	working = -1
+	crew_task = -1
+	wanted_task = -1
+	pos = Vector2(398,350)
+	worker = pos + Vector2(-24,0)
+	destination = pos
+	market_second = -1
+	present_offer = state.offers().size()
+	touches.clear()
+	mouse_map = false
+	if state.active and state.crew_until < 0:
+		screen = "play"
+		focus = state.job
+	else:
+		screen = "city"
+		focus = -1
+	sheet_mode = ""
+	sheet_progress = 0
+	close_company_input()
+
+func open_picker() -> void:
+	picker_page = floori(float(state.home_city)/CITY_PAGE_SIZE) if has_career else 0
+	careers.clear()
+	for id in range(Cities.PLAYABLE.size()):
+		var d := read_data(city_save(id))
+		if int(d.get("version",0)) in range(1,State.SAVE_VERSION+1) and int(d.get("city_id",0)) == id:
+			careers[id] = str(d.get("company_name",State.DEFAULT_COMPANY))
+	screen = "profile"
+	close_company_input()
+
+func open_company_input(id: int, mode: String) -> void:
+	selected_city = id
+	company_mode = mode
+	company_edit.text = state.company_name if mode == "rename" else ""
+	company_edit.show()
+	screen = "company_input"
+
+func close_company_input() -> void:
+	if not company_edit.visible: return
+	company_edit.release_focus()
+	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD): DisplayServer.virtual_keyboard_hide()
+	company_edit.hide()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED and is_node_ready():
+		touches.clear()
+		mouse_map = false
+		paused_at = Time.get_unix_time_from_system()
+		save_game()
+	if what == NOTIFICATION_APPLICATION_RESUMED and is_node_ready() and paused_at > 0.0:
+		state.market_time += clampf(Time.get_unix_time_from_system()-paused_at,0,86400)
+		paused_at = 0.0
+		if state.tick_branches(false): save_game()
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
+		if screen == "company_input":
+			if company_edit.has_focus():
+				company_edit.release_focus()
+				if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD): DisplayServer.virtual_keyboard_hide()
+			else: dispatch("company_back")
+		elif screen == "profile" and not has_career: get_tree().quit()
+		elif screen == "play": dispatch("city")
+		elif screen != "city": dispatch("city")
+		elif not sheet_mode.is_empty(): dispatch("close_sheet")
+		else:
+			save_game()
+			get_tree().quit()
+
+
+func say(msg: String) -> void:
+	toast = msg
+	toast_t = 2.7
+
+func _process(delta: float) -> void:
+	update_layout()
+	sheet_progress = move_toward(sheet_progress,0.0 if sheet_mode.is_empty() else 1.0,delta*7.5)
+	elapsed += delta
+	if has_career and paused_at <= 0.0: state.market_time += delta
+	if floori(state.market_time) != market_second:
+		market_second = floori(state.market_time)
+		present_offer = state.offers().size()
+	if screen != "play":
+		save_t += delta
+		if save_t > 15.0:
+			save_t = 0
+			save_game()
+	toast_t = maxf(0.0,toast_t - delta)
+	branch_toast_t = maxf(0,branch_toast_t-delta)
+	if has_career and paused_at <= 0 and screen not in ["profile","company_input","reset"]:
+		var second := floori(state.market_time)
+		if second != last_branch_tick:
+			last_branch_tick = second
+			# The player manages this branch; only the branch left in the background
+			# may auto-accept. Already assigned crews finish in either city.
+			if state.tick_branches(true,false): save_game()
+		if branch_toast_t <= 0 and not state.branch_events.is_empty():
+			branch_toast = state.branch_events.pop_front()
+			branch_toast_t = 3.2
+			save_game()
+	refresh_map_trip()
+	if screen == "play" and state.active and state.crew_until < 0:
+		pos = walk(pos,destination,delta*210.0)
+		if wanted_task >= 0 and pos.distance_to(destination) < 9.0:
+			if state.available(wanted_task) and (wanted_task != crew_task or state.can_team_up(wanted_task)): working = wanted_task
+			wanted_task = -1
+		var worker_at := -1
+		if crew_task >= 0:
+			var spot: Vector2 = STATIONS[int(state.details(state.job).tasks[crew_task][1])] + Vector2(-25,0)
+			worker = walk(worker,spot,delta*163.0)
+			if worker.distance_to(spot) < 7.0: worker_at = crew_task
+		state.step(delta,working,worker_at)
+		if working >= 0 and not state.available(working):
+			working = -1
+			save_game()
+			say("Gotowe! Wybierz kolejną pracę.")
+		if crew_task >= 0 and not state.available(crew_task):
+			crew_task = -1
+			save_game()
+			say("Pomocnik skończył. Przydziel mu kolejne zadanie.")
+		save_t += delta
+		if save_t > 3:
+			save_t = 0
+			save_game()
+	queue_redraw()
+
+func walk(from: Vector2, to: Vector2, distance: float) -> Vector2:
+	var crossing := (from.y < 394.0) != (to.y < 394.0)
+	var gate := Vector2(CROSS_X,394)
+	if crossing:
+		if absf(from.x - CROSS_X) > 4.0:
+			return from.move_toward(Vector2(CROSS_X,clampf(from.y,240,541)),distance)
+		return from.move_toward(gate + Vector2(0,12 if to.y >= 394 else -12),distance)
+	return from.move_toward(to,distance)
+
+func task_for(room: int) -> int:
+	if not state.active: return -1
+	for i in range(state.progress.size()):
+		if int(state.details(state.job).tasks[i][1]) == room and state.available(i): return i
+	return -1
+
+func select_task(i: int) -> void:
+	if not state.available(i): return
+	if crew_task >= 0 and crew_task != i and not state.crew_can_do(crew_task): crew_task = -1
+	if i == crew_task and not state.can_team_up(i):
+		say("Tę pracę robi już pomocnik.")
+		return
+	working = -1
+	wanted_task = i
+	destination = STATIONS[int(state.details(state.job).tasks[i][1])] + Vector2(15,10)
+
+func assign(i: int) -> void:
+	if not state.available(i): return
+	if i != crew_task and not state.crew_can_do(i) and not ((i == working or i == wanted_task) and state.can_team_up(i)): return
+	if i == crew_task:
+		crew_task = -1
+		say("Pomocnik czeka na zadanie.")
+		return
+	var together: bool = i == working or i == wanted_task
+	if not state.can_team_up(i):
+		if i == working: working = -1
+		if i == wanted_task: wanted_task = -1
+	crew_task = i
+	say("Pracujecie razem. Robota pójdzie szybciej." if together and state.can_team_up(i) else "Pomocnik przejął zadanie.")
+
+func offer_sheet_is_current(id: int) -> bool:
+	if sheet_referral_key >= 0.0:
+		return sheet_referral_key == state.referral_key(id)
+	return sheet_wave == state.market_cycle() and not state.is_referral(id)
+
+func dispatch(action: String, id := -1) -> void:
+	match action:
+		"start":
+			if sheet_mode == "detail" and not offer_sheet_is_current(id):
+				say("Oferty się zmieniły. Sprawdź warunki ponownie.")
+				sheet_mode = "board"
+				return
+			if not state.begin(id): return
+			focus = id
+			working = -1
+			crew_task = -1
+			wanted_task = -1
+			pos = Vector2(398,350)
+			destination = pos
+			worker = pos + Vector2(-24,0)
+			screen = "play"
+			save_game()
+		"hire":
+			if state.hire(): 
+				save_game()
+				say("Zatrudniony. Sprzęt kupisz w sklepie.")
+		"upgrade":
+			if state.upgrade():
+				save_game()
+				say("Nowy wałek: Twoja praca jest o 45% szybsza.")
+		"equip":
+			if state.equip_crew():
+				save_game()
+				say("Pomocnik ma już własny zestaw.")
+		"crew_pro":
+			if state.upgrade_crew():
+				save_game()
+				say("Sprzęt PRO dla pomocnika kupiony.")
+		"crew_offer":
+			if not offer_sheet_is_current(id):
+				say("Oferty się zmieniły. Sprawdź warunki ponownie.")
+				sheet_mode = "board"
+				return
+			if state.dispatch_crew(id):
+				dispatch("city")
+		"base_visit":
+			var before: int = state.city_id
+			business_action("visit",id)
+			if state.city_id != before: screen = "base"
+		"rank":
+			rank_zone = -1
+			screen = "rank"
+		"rank_scope":
+			rank_zone = posmod(rank_zone+1+id,state.zone_count()+1)-1
+		"rank_district":
+			if id >= 0 and id < state.zone_count():
+				rank_zone = id
+				sheet_mode = ""
+				screen = "rank"
+		"upgrade_campaign":
+			if state.upgrade_campaign():
+				save_game()
+				say("Kampania: poziom %d/3." % state.campaign_level)
+		"campaign":
+			var result: int = state.launch_campaign(rank_zone,id)
+			if result >= 0:
+				save_game()
+				say("Rywal traci %d REP w tej dzielnicy." % result if result > 0 else "Kampania nie zmieniła reputacji rywala.")
+		"handoff":
+			if state.send_crew():
+				dispatch("city")
+		"buy_auto":
+			if state.buy_auto():
+				say("Automat: poziom %d/3" % state.auto_level)
+				save_game()
+		"toggle_auto":
+			if state.auto_level > 0:
+				state.auto_on = not state.auto_on
+				save_game()
+		"task": select_task(id)
+		"assign": assign(id)
+		"invoice":
+			if not state.ready_to_invoice(): return
+			finished_name = state.details(state.job).name
+			payout = state.invoice()
+			receipt_referral = state.last_new_referral
+			screen = "receipt"
+			save_game()
+		"city":
+			screen = "city"
+			focus = -1
+			sheet_mode = ""
+			save_game()
+		"receipt_referral":
+			dispatch("city")
+			if state.is_referral(id): dispatch("locate_offer",id)
+			else: dispatch("board")
+		"focus":
+			focus = id
+			sheet_wave = state.market_cycle()
+			sheet_referral_key = state.referral_key(id)
+			sheet_quote = state.details(id).duplicate(true) if state.valid_job(id) else {}
+			sheet_mode = "detail"
+		"close_sheet":
+			focus = -1
+			sheet_mode = ""
+		"board":
+			focus = -1
+			sheet_mode = "board"
+		"locate_offer":
+			if state.valid_job(id):
+				focus = id
+				sheet_wave = state.market_cycle()
+				sheet_referral_key = state.referral_key(id)
+				sheet_quote = state.details(id).duplicate(true)
+				sheet_mode = "detail"
+				cam = lot_world(id) + Vector2(0,105)/zoom
+				clamp_map()
+		"zoom":
+			var next := clampf(zoom * (1.30 if id > 0 else 1.0/1.30),full_map_zoom(),MAX_ZOOM)
+			map_motion(map_view.get_center(),map_view.get_center(),next)
+		"find_offer":
+			sensible_focus()
+			if state.valid_job(focus): dispatch("locate_offer",focus)
+		"overview":
+			overview_mode = not overview_mode
+			zoom = full_map_zoom() if overview_mode else start_zoom()
+			cam = WORLD * .5 if overview_mode else state.layout.START_VIEW
+			clamp_map()
+			dispatch("close_sheet")
+		"gear_pro":
+			if state.upgrade_tool(id):
+				save_game()
+				say("Poziom 2 kupiony. Praca pójdzie szybciej.")
+		"gear":
+			if state.buy_gear(id):
+				save_game()
+				say("Narzędzia kupione.")
+		"unlock_zone":
+			if state.unlock_zone(id):
+				save_game()
+				say("Nowa dzielnica jest otwarta.")
+				cam = state.layout.ZONE_POINTS[id]
+				zoom = start_zoom()
+				clamp_map()
+				focus = -1
+				sheet_mode = ""
+				screen = "city"
+		"shop_tab": shop_tab = id
+		"district":
+			cam = state.layout.ZONE_POINTS[id]
+			clamp_map()
+			focus = ZONE_LOCK+id
+			sheet_mode = "detail"
+			screen = "city"
+		"resume":
+			if state.active and state.crew_until < 0:
+				focus = state.job
+				screen = "play"
+		"base":
+			base_tab = 0
+			screen = "base"
+		"base_tab": base_tab = clampi(id,0,4)
+		"van", "van_upgrade", "wholesale", "expansion", "branch", "visit":
+			business_action(action,id)
+		"tools": screen = "tools"
+		"shop": screen = "shop"
+		"map_credits": screen = "map_credits"
+		"reset_prompt": screen = "reset"
+		"reset_game": open_company_input(state.home_city,"reset")
+		"profile":
+			if has_career and not save_game():
+				say("Nie udało się zapisać firmy. Miasto bez zmian.")
+				return
+			open_picker()
+		"city_page":
+			picker_page = clampi(picker_page+id,0,maxi(0,ceili(float(Cities.PLAYABLE.size())/CITY_PAGE_SIZE)-1))
+		"pick_city":
+			if not Cities.valid(id): return
+			if not resume_city(id):
+				if careers.has(id):
+					say("Nie udało się wczytać zapisu.")
+				else: open_company_input(id,"new")
+		"rename": open_company_input(state.home_city,"rename")
+		"company_back":
+			close_company_input()
+			if company_mode == "rename" or company_mode == "reset": screen = "shop"
+			else: open_picker()
+		"save_company":
+			if screen != "company_input": return
+			var clean: String = Cities.clean_name(company_edit.text)
+			if clean.is_empty(): return
+			if company_mode == "rename":
+				var prev: String = state.company_name
+				state.company_name = clean
+				if not save_game():
+					state.company_name = prev
+					say("Nazwy nie zapisano.")
+					return
+				close_company_input()
+				screen = "city"
+				say("Zapisano nazwę firmy.")
+			else:
+				var next := State.new()
+				if not next.use_city(selected_city): 
+					say("Brak mapy tego miasta.")
+					return
+				next.company_name = clean
+				if not qa and not write_data(city_save(selected_city),next.snapshot()):
+					say("Nie udało się zapisać nowej firmy.")
+					return
+				enter_career(next)
+				say("Firma gotowa do pierwszego zlecenia.")
+		"profile_back", "cancel":
+			if has_career:
+				close_company_input()
+				dispatch("city")
+
+func business_action(action: String,id: int) -> void:
+	var checkpoint: Dictionary = state.snapshot()
+	var changed := false
+	var result := ""
+	match action:
+		"van":
+			changed = state.buy_van()
+			result = "Dostawczak kupiony dla tej bazy."
+		"van_upgrade":
+			changed = state.upgrade_van()
+			result = "Dostawczak PRO gotowy."
+		"wholesale":
+			changed = state.buy_wholesale(id)
+			if id in [1,2]: result = "Hurtownia: rabat %d%% od następnej pracy." % State.WHOLESALE_RATES[id]
+		"expansion":
+			changed = state.unlock_expansion()
+			result = "Nowe miasto jest otwarte dla firmy."
+		"branch":
+			changed = state.buy_branch()
+			result = "Filia otwarta. Możesz kupić własne auto."
+		"visit":
+			changed = state.visit_city(id)
+	if not changed: return
+	if not save_game():
+		state.restore(checkpoint)
+		say("Nie udało się zapisać zmiany.")
+		return
+	if action == "visit":
+		working = -1
+		crew_task = -1
+		wanted_task = -1
+		pos = Vector2(398,350)
+		destination = pos
+		worker = pos + Vector2(-24,0)
+		reload_map()
+		touches.clear()
+		present_offer = state.offers().size()
+		market_second = -1
+		sheet_quote.clear()
+		sheet_progress = 0
+		dispatch("city")
+		result = "Rynek: " + Cities.name_for(state.city_id)
+	say(result)
+
+func sensible_focus() -> void:
+	var board: Array[int] = state.offers()
+	for i in board:
+		if state.can_begin(i):
+			focus = i
+			return
+	focus = board[0] if not board.is_empty() else -1
+
+func point(v: Vector2) -> void:
+	for j in range(hits.size()-1,-1,-1):
+		var h: Array = hits[j]
+		if h[0].has_point(v):
+			dispatch(h[1],h[2])
+			return
+	if screen == "city" and not sheet_mode.is_empty() and not sheet_area.has_point(v):
+		dispatch("close_sheet")
+	if screen == "play" and (ROOMS[0].has_point(v) or ROOMS[1].has_point(v)):
+		if crew_task >= 0 and not state.crew_can_do(crew_task): crew_task = -1
+		destination = Vector2(clampf(v.x,52,424),clampf(v.y,255,372) if v.y < 394 else clampf(v.y,410,521))
+		working = -1
+		wanted_task = -1
+
+func update_layout() -> void:
+	var sz := get_viewport_rect().size.max(SCREEN)
+	if sz != map_view.size:
+		map_view.size = sz
+		shaped_zoom = -1
+		if screen == "city":
+			if overview_mode: zoom = full_map_zoom()
+			else: zoom = maxf(zoom,cover_zoom())
+			clamp_map()
+	position = Vector2.ZERO if screen == "city" else ((sz-SCREEN)*.5).floor()
+
+func full_map_zoom() -> float:
+	return minf(map_view.size.x/WORLD.x,map_view.size.y/WORLD.y)
+
+func cover_zoom() -> float:
+	return maxf(map_view.size.x/WORLD.x,map_view.size.y/WORLD.y)
+
+func start_zoom() -> float: return maxf(.86,cover_zoom())
+
+func project_map(w: Vector2) -> Vector2:
+	return map_view.get_center() + (w-cam)*zoom
+
+func unproject_map(p: Vector2) -> Vector2:
+	return cam + (p-map_view.get_center())/zoom
+
+func clamp_map() -> void:
+	var edge := map_view.size/(2.0*zoom)
+	cam.x = clampf(cam.x,edge.x,WORLD.x-edge.x) if edge.x*2 < WORLD.x else WORLD.x*.5
+	cam.y = clampf(cam.y,edge.y,WORLD.y-edge.y) if edge.y*2 < WORLD.y else WORLD.y*.5
+
+func map_motion(before: Vector2, after: Vector2, target_zoom: float) -> void:
+	var pin := unproject_map(before)
+	zoom = clampf(target_zoom,full_map_zoom(),MAX_ZOOM)
+	overview_mode = zoom <= full_map_zoom()+.01
+	cam = pin-(after-map_view.get_center())/zoom
+	clamp_map()
+
+func map_press_valid(p: Vector2) -> bool:
+	if screen != "city" or not map_view.has_point(p) or sheet_area.has_point(p): return false
+	for h in hits:
+		if h[1] != "focus" and h[0].has_point(p): return false
+	return true
+
+func _input(event: InputEvent) -> void:
+	var inv := get_global_transform_with_canvas().affine_inverse()
+	if event is InputEventScreenTouch:
+		var p: Vector2 = inv * event.position
+		if event.pressed:
+			if company_edit.visible and NAME_FIELD.has_point(p):
+				company_edit.grab_focus()
+				company_edit.edit()
+				get_viewport().set_input_as_handled()
+				return
+			if map_press_valid(p) or not touches.is_empty():
+				if touches.is_empty():
+					gesture_started = p
+					gesture_moved = false
+				else: gesture_moved = true
+				touches[event.index] = p
+			else: point(p)
+		elif touches.has(event.index):
+			touches.erase(event.index)
+			if touches.is_empty() and not gesture_moved and screen == "city": point(p)
+	elif event is InputEventScreenDrag and touches.has(event.index):
+		var p: Vector2 = inv * event.position
+		var old: Vector2 = touches[event.index]
+		var keys := touches.keys()
+		if touches.size() == 1:
+			if p.distance_to(gesture_started) > 6.0: gesture_moved = true
+			if gesture_moved: map_motion(old,p,zoom)
+		elif touches.size() == 2:
+			var other: Vector2 = touches[keys[0] if keys[0] != event.index else keys[1]]
+			var before := maxf(12.0,old.distance_to(other))
+			var after := maxf(12.0,p.distance_to(other))
+			map_motion((old+other)*.5,(p+other)*.5,zoom*after/before)
+		touches[event.index] = p
+	elif event is InputEventMouseButton:
+		var p: Vector2 = inv * event.position
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				mouse_map = map_press_valid(p)
+				gesture_started = p
+				gesture_moved = false
+				if not mouse_map: point(p)
+			elif mouse_map:
+				mouse_map = false
+				if not gesture_moved and screen == "city": point(p)
+		elif screen == "city" and map_view.has_point(p) and event.pressed:
+			if event.button_index == MOUSE_BUTTON_WHEEL_UP: map_motion(p,p,zoom*1.15)
+			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN: map_motion(p,p,zoom/1.15)
+	elif event is InputEventMouseMotion and mouse_map and screen == "city":
+		var p: Vector2 = inv * event.position
+		if p.distance_to(gesture_started) > 6.0: gesture_moved = true
+		if gesture_moved: map_motion(inv*(event.position-event.relative),p,zoom)
+
+func box(r: Rect2, color: Color, radius := 14, border := Color.TRANSPARENT, width := 1) -> void:
+	var s := StyleBoxFlat.new()
+	s.bg_color = color
+	s.set_corner_radius_all(radius)
+	if border.a > 0:
+		s.border_color = border
+		s.set_border_width_all(width)
+	draw_style_box(s,r)
+
+func txt(x: float, y: float, words: String, size := 18, color := TEXT) -> void:
+	draw_string(font,Vector2(x,y),words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
+
+func strong(x: float, y: float, words: String, size := 18, color := TEXT) -> void:
+	draw_string(FONT_BOLD,Vector2(x,y),words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
+
+func center_bold(x: float,y: float,words:String,size:int,color:=TEXT) -> void:
+	strong(x-FONT_BOLD.get_string_size(words,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x/2,y,words,size,color)
+
+func center(x: float, y: float, words: String, size: int, color := TEXT) -> void:
+	txt(x - font.get_string_size(words,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x / 2.0,y,words,size,color)
+
+func button(r: Rect2, words: String, action: String, id := -1, color := GOLD, disabled := false, size := 17) -> void:
+	box(Rect2(r.position+Vector2(0,3),r.size),Color("#101b2a99"),13)
+	var fill := Color("#304257") if disabled else color
+	box(r,fill,13,fill.lightened(0.13))
+	center_bold(r.get_center().x,r.get_center().y + size * 0.35,words,size,MUTED if disabled else (TEXT if color == PANEL2 else DARK))
+	if not disabled: hits.append([r,action,id])
+
+func eyebrow(x: float,y: float,words: String) -> void:
+	txt(x,y,words,13,MINT)
+
+func roller(p: Vector2, color := GOLD, scale_factor := 1.0) -> void:
+	draw_polyline(PackedVector2Array([p + Vector2(19,0)*scale_factor,p + Vector2(24,0)*scale_factor,p + Vector2(24,12)*scale_factor,p + Vector2(0,12)*scale_factor,p + Vector2(0,23)*scale_factor]),TEXT,3.0*scale_factor,true)
+	box(Rect2(p+Vector2(-19,-7)*scale_factor,Vector2(39,14)*scale_factor),color,roundi(4*scale_factor))
+	box(Rect2(p+Vector2(-4,19)*scale_factor,Vector2(8,12)*scale_factor),MINT,3)
+
+func _draw() -> void:
+	hits.clear()
+	sheet_area = Rect2()
+	if screen == "city":
+		draw_city()
+		if toast_t > 0 and sheet_mode.is_empty():
+			var p := Vector2(map_view.get_center().x,minf(map_view.size.y-141,90))
+			var line := toast.left(52)
+			box(Rect2(p-Vector2(214,16),Vector2(428,38)),Color("#182735ec"),12)
+			center_bold(p.x,p.y+9,line,14,MINT)
+		draw_branch_notice(map_view.size.x,145)
+		return
+	draw_texture_rect(BACKDROP,Rect2(Vector2.ZERO,SCREEN),false)
+	box(Rect2(24,23,49,49),Color("#345568"),14,Color("#527286"))
+	roller(Vector2(47,43),GOLD,0.66)
+	var brand: String = state.company_name.to_upper() if has_career else "ZACZNIJ SWOJĄ FIRMĘ"
+	while font.get_string_size(brand,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x > 366: brand = brand.left(brand.length()-1)
+	eyebrow(84,34,brand)
+	strong(84,67,"Od Wałka do Ekipy",29)
+	box(Rect2(24,87,208,43),PANEL,13,Color("#3b5268"))
+	box(Rect2(247,87,209,43),PANEL,13,Color("#3b5268"))
+	draw_circle(Vector2(44,108),8,GOLD,true,-1,true)
+	draw_arc(Vector2(44,108),5,0,TAU,24,Color("#af7146"),1.3,true)
+	strong(61,115,"%d zł" % state.cash,18,GOLD)
+	draw_colored_polygon(PackedVector2Array([Vector2(267,98),Vector2(277,108),Vector2(267,118),Vector2(257,108)]),MINT)
+	strong(286,115,"Reputacja: %d" % state.reputation,16,MINT)
+	match screen:
+		"profile": draw_city_picker()
+		"company_input": draw_company_input()
+		"map_credits": draw_map_credits()
+		"base": draw_base()
+		"rank": draw_ranking()
+		"tools": draw_tools()
+		"play": draw_play()
+		"receipt": draw_receipt()
+		"shop": draw_shop()
+		"reset": draw_reset()
+	if toast_t > 0:
+		box(Rect2(22,782,436,43),Color("#233d4f"),12,MINT)
+		center(240,809,toast,15)
+
+	draw_branch_notice(480,140)
+
+func draw_branch_notice(w: float, y: float) -> void:
+	if branch_toast_t <= 0: return
+	box(Rect2(w/2-210,y,420,39),Color("#153f42f5"),12,MINT)
+	center_bold(w/2,y+25,branch_toast,15)
+
+func draw_ranking() -> void:
+	var city: String = Cities.name_for(state.city_id)
+	eyebrow(24,156,"RYWALIZACJA  /  " + city.to_upper())
+	strong(24,191,"Reputacja firm",28)
+	button(Rect2(24,210,48,42),"‹","rank_scope",-1,PANEL2,false,24)
+	button(Rect2(408,210,48,42),"›","rank_scope",1,PANEL2,false,24)
+	box(Rect2(80,210,320,42),Color("#203846"),12)
+	center_bold(240,237,"Całe miasto" if rank_zone < 0 else state.zone_name(rank_zone),16)
+	var rows: Array = state.ranking(rank_zone)
+	var scope := "MIASTO" if rank_zone < 0 else "DZIELNICA"
+	txt(36,276,"FIRMA",11,MUTED)
+	txt(280,276,"OGÓŁEM",11,MUTED)
+	txt(366,276,scope,11,MUTED)
+	for i in range(rows.size()):
+		var r: Dictionary = rows[i]
+		var y := 286.0+62*i
+		box(Rect2(24,y,432,54),PANEL2 if r.player else PANEL,12)
+		strong(37,y+33,"%d. %s" % [i+1,str(r.name).left(21)],15,MINT if r.player else TEXT)
+		center_bold(313,y+33,"%d" % r.overall,15,GOLD)
+		center_bold(398,y+33,"%d" % r.rep,16,MINT)
+	if state.away() and not state.branch:
+		txt(26,486,"Rywale pojawią się po otwarciu filii.",16,MUTED)
+	elif rank_zone < 0:
+		txt(26,482,"Strzałkami wybierz dzielnicę, by porównać firmy.",14,MUTED)
+		txt(26,508,"Od 50 REP w dzielnicy dominują prywatne polecenia.",14,MUTED)
+		button(Rect2(24,532,432,46),"Kampanie lokalne","rank_scope",1,MINT,false,15)
+	else:
+		draw_campaign(rank_zone,rows)
+	button(Rect2(24,741,432,51),"Wróć na mapę","city",-1,PANEL2)
+
+func draw_campaign(z: int,rows: Array) -> void:
+	var level: int = state.campaign_level
+	box(Rect2(24,477,432,243),Color("#1c303f"),16)
+	eyebrow(39,502,"LOKALNA PROMOCJA  /  POZIOM %d/3" % level)
+	if state.zone_open(z):
+		txt(39,523,"Twoja firma: %d REP w tej dzielnicy." % state.district_rep(z),13,MUTED)
+	else:
+		txt(39,523,"Odblokuj dzielnicę, by prowadzić kampanię.",13,MUTED)
+	if level < 3:
+		var price: int = State.CAMPAIGN_UPGRADE[level+1]
+		button(Rect2(39,533,402,38),"Kup poziom %d kampanii · %d zł" % [level+1,price],"upgrade_campaign",-1,GOLD,not state.can_upgrade_campaign(),14)
+	if level == 0:
+		txt(39,596,"Poziom 1 wymaga 6 REP ogółem.",14,MUTED)
+		txt(39,624,"Kampania może osłabić rywala tylko tutaj.",14,MUTED)
+		return
+	var fee: int = State.CAMPAIGN_FEE[level]
+	txt(39,590,"%d zł · %d%% szans · do −%d REP rywala" % [fee,State.CAMPAIGN_ODDS[level],State.CAMPAIGN_IMPACT[level]],14,MUTED)
+	var y := 600.0
+	for r in rows:
+		if r.player: continue
+		var id: int = r.id
+		var blocked: String = state.campaign_block(z,id)
+		button(Rect2(39,y,402,36),"Kampania: %s" % String(r.name),"campaign",id,MINT,not blocked.is_empty(),14)
+		y += 39.0
+	var status: String = state.campaign_block(z,0)
+	if status.is_empty() or status.ends_with("0 REP."): status = "Opłata także przy nieudanej kampanii."
+	txt(39,704,status,12,MUTED)
+
+
+func draw_play() -> void:
+	var j: Dictionary = state.details(state.job)
+	eyebrow(24,156,j.client.to_upper())
+	var title := String(j.name)
+	strong(24,188,title,19 if title.length() > 24 else 22)
+	button(Rect2(357,148,99,46),"Mapa","city",-1,PANEL2,false,15)
+	box(Rect2(22,211,436,357),Color("#3e5064"),14)
+	var specialty: int = state.trade_id(state.job)
+	draw_worksite(specialty)
+	for room in range(2): draw_room(room)
+	if pos.distance_to(destination) > 12 and wanted_task == -1:
+		draw_arc(destination,8,0,TAU,20,Color("#fff5ccaa"),2,true)
+	if state.helper:
+		var helper_busy: bool = crew_task >= 0 and not state.shared_tool_busy(working,crew_task)
+		person(worker,MINT,helper_busy,"P")
+		if helper_busy and worker.distance_to(STATIONS[int(j.tasks[crew_task][1])]) < 40: work_tool(worker,crew_task,MINT)
+	person(pos,GOLD,working >= 0,"TY")
+	if working >= 0: work_tool(pos,working,GOLD)
+	if state.ready_to_invoice():
+		txt(24,611,"Wszystkie prace zakończone",23)
+		txt(24,641,"Możesz oddać gotowe prace klientowi.",17,MUTED)
+		button(Rect2(24,669,432,65),"Oddaj zlecenie  /  +%d zł" % j.pay,"invoice")
+	else:
+		if state.handoff_possible():
+			button(Rect2(24,786,432,38),"Oddaj pracę ekipie i wróć na mapę","handoff",-1,MINT,false,15)
+		var hint := "Dotknij zadania, by zacząć, lub podłogi, by iść."
+		if state.crew_can_work(): hint = "„Zleć”: samodzielna praca. „Pomóż”: robicie razem."
+		elif state.helper: hint = "Zacznij trudną pracę, żeby poprosić pomocnika o wsparcie."
+		txt(24,591,hint,15,MUTED)
+		var dense: bool = state.progress.size() > 4
+		var stride := 31 if dense else 46
+		for i in range(state.progress.size()):
+			var r := Rect2(24,600 + stride*i,432,stride-2)
+			var percent := floori(state.progress[i]*100)
+			var doing: bool = working == i or wanted_task == i
+			var status := str(percent)+"%"
+			if doing: status = "TY · " + status
+			if crew_task == i: status = ("TY + P · " if doing else "P · ") + str(percent)+"%"
+			if percent == 100: status = "GOTOWE"
+			var busy: bool = crew_task == i and state.shared_tool_busy(working,i)
+			if busy: status = "P: CZEKA"
+			var can_start: bool = state.available(i)
+			var ink := MINT if crew_task == i or percent == 100 else GOLD
+			box(r,PANEL,9)
+			if can_start: hits.append([r,"task",i])
+			var caption := String(j.tasks[i][0])
+			var room := int(j.tasks[i][1])
+			if dense and room < j.rooms.size(): caption = "%s: %s" % [j.rooms[room],caption]
+			var reserve := (220 if dense else 290)
+			# Keep labels clear of the status and helper controls on phones.
+			while caption.length() > 2 and font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,12 if dense else 16).x > reserve:
+				caption = caption.left(caption.length()-2).strip_edges()+"…"
+			txt(38,r.position.y+(19 if dense else 17),caption,12 if dense else 16,TEXT if can_start else MUTED)
+			if not dense:
+				var label_room := String(j.rooms[room]) if room < j.rooms.size() else ""
+				txt(38,r.position.y+34,label_room,12,MUTED)
+				box(Rect2(142,r.position.y+28,62,6),Color("#354d47"),3)
+				if percent > 0: box(Rect2(142,r.position.y+28,62*state.progress[i],6),ink,3)
+			txt(265 if dense else 217,r.position.y+(19 if dense else 34),status,11 if dense else 13,ink)
+			if can_start and (crew_task == i or state.crew_can_do(i) or (doing and state.can_team_up(i))):
+				var action := "Wstrzymaj" if crew_task == i else ("Pomóż" if doing and state.can_team_up(i) else "Zleć")
+				button(Rect2(349,r.position.y+2,98,r.size.y-4),action,"assign",i,MINT,false,12 if dense else 14)
+
+# Visual progress tracks the actual operation, not a generic average for its room.
+func work_phase(caption: String) -> String:
+	var name := caption.to_lower()
+	if "pomal" in name: return "paint"
+	if "wymuruj" in name: return "masonry"
+	if "tynk" in name or "gład" in name or "ścian" in name: return "plaster"
+	if "zabezpiecz" in name: return "cover"
+	if "zerwij" in name: return "strip"
+	if "panel" in name: return "planks"
+	if "listw" in name: return "trim"
+	if "płyt" in name: return "tiles"
+	if "fug" in name: return "grout"
+	if "podłoże" in name: return "level"
+	if "zdejmij" in name: return "tear_roof"
+	if "membran" in name: return "membrane"
+	if "pokrycie" in name: return "shingles"
+	if "blach" in name: return "flashing"
+	if "fundament" in name: return "pour"
+	if "konstrukcję" in name: return "frames"
+	return "close"
+
+func site_polygon(points: Array, fill: Color) -> void:
+	draw_colored_polygon(PackedVector2Array(points),fill)
+
+func site_phase(phases: Dictionary,key: String) -> float:
+	return float(phases.get(key,0.0))
+
+func work_room_type(job: Dictionary, room: int, fallback: int) -> int:
+	var types: Array = job.get("room_trades",[])
+	return int(types[room]) if room < types.size() else fallback
+
+func draw_worksite(specialty: int) -> void:
+	var j: Dictionary = state.details(state.job)
+	box(Rect2(24,213,432,352),Color("#142630"),11)
+	for room in range(2):
+		var y := 260.0+166.0*room
+		var phases := {}
+		for k in range(state.progress.size()):
+			if int(j.tasks[k][1]) == room:
+				var phase := work_phase(String(j.tasks[k][0]))
+				phases[phase] = maxf(float(phases.get(phase,0.0)),state.progress[k])
+		if phases.is_empty():
+			box(Rect2(41,y,398,117),Color("#1c3039"),11)
+			var before: Array = j.get("rooms",[])
+			if room < before.size(): center(240,y+62,"Tu nie ma osobnego etapu prac",14,MUTED)
+			continue
+		var kind := work_room_type(j, room, specialty) if not state.legacy_active else specialty
+		draw_site_room(room,y,kind,phases,String(j.rooms[room]) if room < j.rooms.size() else "")
+
+func draw_site_room(room: int, y: float, kind: int, phases: Dictionary, label: String) -> void:
+	var wall := Color("#d3c8ae")
+	var used_floor := Color("#a08069")
+	var accent := Color("#55988e") if room == 0 else Color("#7299ba")
+	var wet := kind == 2 or "Łazienka" in label
+	var kitchen := "Kuchnia" in label
+	if wet:
+		wall = Color("#b5c7c9")
+		used_floor = Color("#829092")
+	elif kitchen:
+		accent = Color("#799c70")
+	var l := 76.0
+	var r := 395.0
+	var top := y+4.0
+	var seam := y+51.0
+	var end := y+123.0
+	# Open cutaway with textured surfaces and sunlight, drawn behind the hit targets.
+	site_polygon([Vector2(70,seam),Vector2(400,seam),Vector2(439,end+6),Vector2(48,end+12)],Color("#0c171c"))
+	site_polygon([Vector2(l,seam),Vector2(r,seam),Vector2(423,end),Vector2(51,end)],used_floor)
+	site_polygon([Vector2(51,end),Vector2(423,end),Vector2(423,end+6),Vector2(51,end+6)],Color("#604d43"))
+	if kind < 3:
+		draw_rect(Rect2(l,top,319,seam-top),wall)
+		draw_rect(Rect2(l,top,319,3),wall.lightened(.35))
+		site_polygon([Vector2(l,top),Vector2(60,top+15),Vector2(51,end),Vector2(l,seam)],wall.darkened(.29))
+		site_polygon([Vector2(r,top),Vector2(411,top+15),Vector2(423,end),Vector2(r,seam)],wall.darkened(.19))
+		for row in range(6):
+			var sy := seam+row*11.8
+			var edge := (sy-seam)/(end-seam)
+			var a := lerpf(l,51.0,edge)
+			var b := lerpf(r,423.0,edge)
+			draw_line(Vector2(a,sy),Vector2(b,sy),used_floor.darkened(.22),1)
+			for k in range(8):
+				var x := lerpf(a+2,b-2,(k+(0.76 if row%2==0 else .30))/8.0)
+				draw_line(Vector2(x,sy+1),Vector2(x-1+(x-235)/60,sy+10),used_floor.lightened(.14),1)
+		for n in range(17):
+			var x := l+6+float((n*53+13*room)%301)
+			var cy := top+8+float((n*31)%35)
+			draw_line(Vector2(x,cy),Vector2(x+float(n%4)+1,cy+3),wall.darkened(.16),1)
+		var repair := site_phase(phases,"plaster")
+		var paint := site_phase(phases,"paint")
+		# Strokes start visibly at the working end of the wall and merge into a finished coat.
+		for phase in [[repair,Color("#e2ded1")],[paint,accent]]:
+			var p := float(phase[0])
+			for i in range(18):
+				var fill := clampf(p*18-i,0,1)
+				if fill <= .001: continue
+				var x := r-(i+1)*319.0/18
+				draw_rect(Rect2(x+319.0/18*(1-fill),top+3,319.0/18*fill,seam-top-3),phase[1])
+		draw_rect(Rect2(l,seam-2,319,2),Color("#ece2ca"))
+		# Window and sunbeam. Light stays translucent over old or new surfaces.
+		site_polygon([Vector2(135,seam),Vector2(174,seam),Vector2(224,end),Vector2(153,end)],Color("#fff6c322"))
+		box(Rect2(130,top+9,48,29),Color("#5e5147"),3)
+		draw_rect(Rect2(133,top+11,42,24),Color("#a1c9d5"))
+		site_polygon([Vector2(134,top+12),Vector2(168,top+12),Vector2(151,top+34),Vector2(134,top+34)],Color("#d7eef1"))
+		draw_line(Vector2(154,top+11),Vector2(154,top+36),Color("#fff3da"),2)
+		draw_line(Vector2(133,top+24),Vector2(175,top+24),Color("#fff3da"),1.5)
+		draw_rect(Rect2(127,top+37,54,3),Color("#f7e4c4"))
+	elif kind == 3:
+		site_polygon([Vector2(64,seam),Vector2(100,top),Vector2(375,top),Vector2(411,seam),
+			Vector2(431,end),Vector2(49,end)],Color("#43454a"))
+		draw_line(Vector2(100,top),Vector2(375,top),Color("#d59880"),4,true)
+	else:
+		site_polygon([Vector2(76,seam-31),Vector2(384,seam-31),Vector2(421,end),Vector2(51,end)],Color("#725847"))
+		for i in range(30):
+			var mark := Vector2(82+(i*53)%312,seam-22+(i*23)%84)
+			draw_line(mark,mark+Vector2(3+i%5,1),Color("#a6845c"),1)
+	var protect := site_phase(phases,"cover")
+	if protect > 0 and site_phase(phases,"paint") < .995:
+		var width := 203.0*protect
+		site_polygon([Vector2(331-width*.82,seam+10),Vector2(331,seam+10),Vector2(347,end-7),Vector2(347-width,end-7)],Color("#dcdacfbe"))
+		draw_line(Vector2(347-width,end-7),Vector2(347,end-7),Color("#f2c46e"),2)
+	if kind in [1,2,3]:
+		draw_site_surfaces(y,kind,phases)
+	if kind == 4:
+		draw_site_structure(y,phases)
+	if kitchen and kind < 3:
+		box(Rect2(80,seam-9,43,24),Color("#5a6963"),3)
+		box(Rect2(78,seam-12,47,9),Color("#d5dbc9"),3)
+		draw_line(Vector2(94,seam+3),Vector2(109,seam+3),Color("#d9e3ca"),2)
+	elif wet and kind < 3:
+		box(Rect2(80,seam-8,43,24),Color("#70858a"),6)
+		box(Rect2(80,seam-11,43,20),Color("#eaf3eb"),7)
+		box(Rect2(86,seam-7,31,11),Color("#a4c7cc"),5)
+	else:
+		draw_site_supply(Vector2(78,end-11),kind)
+	draw_site_supply(Vector2(346,end-15),kind)
+
+func draw_site_surfaces(y: float, kind: int, phases: Dictionary) -> void:
+	var tear := site_phase(phases,"tear_roof") if kind == 3 else site_phase(phases,"strip")
+	var prep := site_phase(phases,"membrane") if kind == 3 else site_phase(phases,"level")
+	var finish := site_phase(phases,["","planks","tiles","shingles"][kind])
+	var trim := site_phase(phases,["","trim","grout","flashing"][kind])
+	var rows := 7 if kind != 2 else 4
+	var max_top := y+12 if kind == 3 else y+54
+	var bottom := y+121.0
+	var depth := (bottom-max_top)/rows
+	for row in range(rows):
+		var a := max_top+row*depth
+		var b := a+depth-.8
+		var cols := 6 if kind == 1 else (10 if kind == 2 else 13)
+		var left := lerpf(82 if kind == 3 else 78,54.0,float(row)/rows)
+		var right := lerpf(387,416.0,float(row)/rows)
+		var span := (right-left)/cols
+		var stagger := span*.40 if row%2 and kind!=2 else 0.0
+		for i in range(cols+1):
+			var shift := 2.0 if kind == 3 else 1.0
+			var x := maxf(left,left+i*span-stagger)
+			var edge := minf(right,left+(i+1)*span-stagger-.8)
+			if edge <= x: continue
+			var at := (row*cols+minf(i,cols-.1))/(rows*cols)
+			var col := Color("#88765e") if kind == 1 else (Color("#969f97") if kind == 2 else Color("#725753"))
+			if at < tear: col = Color("#a7a69a") if kind != 3 else Color("#b08c6b")
+			if at < prep: col = Color("#b6b4a5") if kind != 3 else Color("#596c78")
+			if at < finish:
+				col = Color("#ca9c64") if kind == 1 else (Color("#b2d3d0") if kind == 2 else Color("#a95743"))
+			col = col.lightened(float((row*11+3*i)%9-4)*.025)
+			site_polygon([Vector2(x,a),Vector2(edge,a),Vector2(edge+shift,b),Vector2(x-shift,b)],col)
+			if kind!=2:
+				draw_line(Vector2(x+1,a+depth*.65),Vector2(edge-1,a+depth*.66),col.darkened(.23),.7,true)
+			if kind==2 and at<trim and at<finish:
+				draw_line(Vector2(x,b),Vector2(edge,b),Color("#e2e8de"),1.6,true)
+		if kind == 3 and float(row)/rows < prep and float(row)/rows >= finish:
+			draw_line(Vector2(left,a+1),Vector2(right,a+1),Color("#cba176"),2,true)
+	if trim > 0 and kind != 2:
+		var end_x := lerpf(78,385,trim)
+		draw_line(Vector2(78,max_top),Vector2(end_x,max_top),Color("#dddfd0"),3.2,true)
+
+func draw_site_structure(y: float, phases: Dictionary) -> void:
+	var pour := site_phase(phases,"pour")
+	var bricks := site_phase(phases,"masonry")
+	var frame := site_phase(phases,"frames")
+	var close := site_phase(phases,"close")
+	var a := Vector2(104,y+50)
+	var b := Vector2(364,y+50)
+	var c := Vector2(390,y+109)
+	var d := Vector2(83,y+109)
+	draw_polyline(PackedVector2Array([a,b,c,d,a]),Color("#dfbd83"),2,true)
+	if pour > 0:
+		site_polygon([a,a.lerp(b,pour),d.lerp(c,pour),d],Color("#a4a9a0"))
+	if bricks > 0:
+		for row in range(5):
+			for i in range(14):
+				if float(row*14+i)/70 >= bricks: continue
+				var pt := a+Vector2(i*18+float(row%2)*4,-row*6)
+				draw_rect(Rect2(pt,Vector2(17,5.6)),Color("#c88e6c").lightened(float(i%4)*.03))
+	if frame > 0:
+		for i in range(10):
+			if float(i)/10 >= frame: continue
+			var x := 99.0+i*30
+			draw_polyline(PackedVector2Array([Vector2(x,y+97),Vector2(x,y+61),Vector2(x+7,y+24),Vector2(x+13,y+54)]),Color("#d7aa76"),3,true)
+	if close > 0:
+		var ridge := Vector2(98,y+19)
+		site_polygon([ridge,ridge+Vector2(275*close,0),Vector2(110+275*close,y+65),Vector2(110,y+65)],Color("#985243"))
+
+func draw_site_supply(at: Vector2,kind: int) -> void:
+	draw_circle(at+Vector2(4,4),9,Color("#17282455"),true,-1,true)
+	if kind == 0:
+		box(Rect2(at+Vector2(-6,-8),Vector2(12,13)),Color("#c0d0c8"),3)
+		draw_circle(at+Vector2(0,-7),6,Color("#4e8d85"),true,-1,true)
+		draw_arc(at+Vector2(0,-5),6,-3.0,.1,12,Color("#f1e7ce"),1,true)
+		box(Rect2(at+Vector2(9,-3),Vector2(13,10)),Color("#e1b682"),2)
+	else:
+		for i in range(3):
+			var p := at+Vector2(-8,-i*3)
+			site_polygon([p,p+Vector2(15,-3),p+Vector2(22,0),p+Vector2(7,4)],
+				[Color("#d1a26e"),Color("#acc5ba"),Color("#ba7b68"),Color("#a18c75")][kind-1].lightened(.05*i))
+
+func work_tool(v: Vector2, i: int, color: Color) -> void:
+	if i < 0 or i >= state.progress.size(): return
+	var phase := work_phase(String(state.details(state.job).tasks[i][0]))
+	var beat := sin(elapsed*13.0)
+	var a := v+Vector2(14+beat*3,-3+beat*3)
+	var b := a+Vector2(11,-11 if phase in ["paint","plaster"] else -2)
+	draw_line(v+Vector2(8,3),a,Color("#deb495"),4,true)
+	draw_line(a,b,Color("#d2b07f"),2.5,true)
+	match phase:
+		"paint":
+			draw_line(b-Vector2(5,3),b+Vector2(8,-3),Color("#73c3b4"),6,true)
+			draw_line(b-Vector2(5,1),b+Vector2(8,-1),Color("#c3ede0"),1,true)
+		"plaster","level","grout","masonry":
+			site_polygon([b-Vector2(8,-4),b+Vector2(8,-3),b+Vector2(3,5)],Color("#e1e4dc"))
+		"planks","strip","trim","tiles":
+			box(Rect2(b-Vector2(7,6),Vector2(15,9)),color.darkened(.35),3)
+			draw_circle(b+Vector2(5,2),5,Color("#d9e6de"),true,-1,true)
+			draw_line(b+Vector2(3,5),b+Vector2(8,-2),Color("#627877"),1,true)
+		"shingles","tear_roof","membrane","flashing","frames","close":
+			draw_line(b+Vector2(-4,-5),b+Vector2(6,-2),Color("#aebdbc"),5,true)
+		_:
+			site_polygon([b+Vector2(-6,-5),b+Vector2(7,-3),b+Vector2(5,4),b+Vector2(-3,6)],Color("#b7c8c0"))
+	if phase in ["plaster","strip","planks","tiles","tear_roof","masonry","frames"]:
+		for n in range(3):
+			var t := fposmod(elapsed*2.7+n*.34,1.0)
+			var p := b+Vector2(3+17*t,-2-10*sin(t*PI)+8*t+(n%2)*4)
+			draw_circle(p,1.4,Color(.94,.82,.67,.67*(1-t)),true,-1,true)
+
+func draw_room(room: int) -> void:
+	var labels := [["SALON","SYPIALNIA"],["PANELE","LISTWY"],["POSADZKA","FUGOWANIE"],["POŁAĆ A","POŁAĆ B"],["FUNDAMENT","STAN SUROWY"]]
+	var label: String = labels[state.trade_id(state.job)][room]
+	if state.job == 3: label = "SALA" if room == 0 else "ZAPLECZE"
+	var named: Array = state.details(state.job).get("rooms",[])
+	if room < named.size(): label = String(named[room]).to_upper()
+	elif not named.is_empty(): label = "POZA ZLECENIEM"
+	var label_y := 229.0 if room == 0 else 396.0
+	box(Rect2(44,label_y,174,28),Color("#1b2b3be8"),9)
+	strong(56,label_y+18,label,12)
+	var t := task_for(room)
+	if t >= 0:
+		var loc: Vector2 = STATIONS[room]
+		var tint := MINT if crew_task == t else GOLD
+		if t != working and t != crew_task:
+			draw_circle(loc+Vector2(0,3),19,Color("#12202e70"),true,-1,true)
+			draw_circle(loc,17,Color("#26364a"),true,-1,true)
+			draw_arc(loc,17,0,TAU,32,tint,1.7,true)
+			var tool: int = state.task_tool(t)
+			if tool <= 0: roller(loc+Vector2(0,-5),tint,0.48)
+			else: center_bold(loc.x,loc.y+6,["","D","G","P","D","B","B","P"][clampi(tool,0,7)],15,tint)
+		hits.append([Rect2(loc-Vector2(28,28),Vector2(56,56)),"task",t])
+
+func person(v: Vector2,color: Color,busy: bool,label: String) -> void:
+	var b := sin(elapsed*17)*1.7 if busy else 0.0
+	var a := v+Vector2(0,b)
+	var shadow := Color("#10223066")
+	draw_set_transform(v+Vector2(2,11),0,Vector2(1.25,.55))
+	draw_circle(Vector2.ZERO,14,shadow,true,-1,true)
+	draw_set_transform(Vector2.ZERO)
+	box(Rect2(a+Vector2(-10,5),Vector2(8,10)),Color("#243141"),4)
+	box(Rect2(a+Vector2(2,5),Vector2(8,10)),Color("#243141"),4)
+	box(Rect2(a+Vector2(-13,-5),Vector2(26,16)),color.darkened(.19),8)
+	draw_circle(a+Vector2(-11,4),4,Color("#edb795"),true,-1,true)
+	draw_circle(a+Vector2(11,4),4,Color("#edb795"),true,-1,true)
+	draw_circle(a+Vector2(0,-7),9,Color("#f0b996"),true,-1,true)
+	draw_circle(a+Vector2(0,-9),10,color,true,-1,true)
+	draw_arc(a+Vector2(0,-9),7,3.25,5.45,16,color.lightened(.45),2,true)
+	box(Rect2(a+Vector2(-11,-4),Vector2(22,4)),color.darkened(.10),2)
+	box(Rect2(v+Vector2(-15,19),Vector2(30,17)),Color("#19293c"),6)
+	center_bold(v.x,v.y+31,label,10,color)
+
+func draw_receipt() -> void:
+	box(Rect2(24,161,432,360),PANEL,19,MINT)
+	eyebrow(45,199,"PROTOKÓŁ ODBIORU")
+	strong(45,246,"Robota przyjęta.",31)
+	txt(45,285,finished_name,21,MUTED)
+	txt(45,350,"+%d zł" % payout,42,GOLD)
+	var net: int = payout-state.last_material-state.last_travel
+	var travel := "  ·  Dojazd: %d zł" % state.last_travel if state.last_travel > 0 else ""
+	txt(45,384,"Materiały: %d zł%s" % [state.last_material,travel],16,MUTED)
+	strong(45,412,"Zarobek po kosztach: %d zł" % net,16,MINT)
+	button(Rect2(45,439,390,55),"Wróć na mapę","city")
+	if state.is_referral(receipt_referral):
+		box(Rect2(24,544,432,156),PANEL,18,Color("#d5b9ff"))
+		eyebrow(44,576,"NOWE POLECENIE")
+		txt(44,607,"Klient polecił Cię komuś z okolicy.",17,TEXT)
+		button(Rect2(44,630,392,46),"Pokaż na mapie","receipt_referral",receipt_referral,Color("#d5b9ff"))
+
+func draw_map_credits() -> void:
+	var info: Dictionary = Cities.PLAYABLE[state.city_id]
+	eyebrow(24,157,"DANE MAPY  /  " + String(info.name).to_upper())
+	strong(24,198,"Źródło mapy",30)
+	box(Rect2(24,219,432,275),PANEL,16)
+	strong(44,258,"BDOT10k · GUGiK",24)
+	txt(44,291,"Główny Urząd Geodezji i Kartografii",17,MUTED)
+	txt(44,320,"TERYT: " + String(info.teryt),16,MUTED)
+	txt(44,348,"Data eksportu warstw GPKG: " + String(info.export),16,MUTED)
+	txt(44,376,"Dane pobrano: 30.11.2026",16,MUTED)
+	txt(44,410,"Fragment mapy przycięto i wystylizowano.",16,MUTED)
+	txt(44,450,"Strefy i zlecenia nie są urzędowymi danymi.",15,MUTED)
+	button(Rect2(24,515,432,49),"Wróć na mapę","city",-1,MINT)
+
+func draw_city_picker() -> void:
+	eyebrow(24,161,"KARIERA  /  WYBÓR MIASTA")
+	strong(24,201,"Gdzie zaczynamy?",32)
+	txt(24,233,"Każde miasto ma własny zapis i własną firmę.",16,MUTED)
+	var first := picker_page*CITY_PAGE_SIZE
+	var pages := ceili(float(Cities.PLAYABLE.size())/CITY_PAGE_SIZE)
+	for id in range(first,mini(first+CITY_PAGE_SIZE,Cities.PLAYABLE.size())):
+		var top := 258.0+(id-first)*120.0
+		box(Rect2(24,top,432,106),PANEL,17,Color("#42566b"))
+		strong(42,top+33,Cities.name_for(id),22)
+		txt(42,top+59,"Zapisana firma" if careers.has(id) else "Prawdziwa mapa · nowa firma",14,MUTED)
+		if careers.has(id): txt(42,top+84,careers[id],14,MINT)
+		button(Rect2(322,top+26,119,50),"Wznów" if careers.has(id) else "Wybierz","pick_city",id,MINT,false,14)
+	box(Rect2(24,513,432,105),PANEL,16)
+	eyebrow(42,543,"PLAN ROZBUDOWY")
+	txt(42,570,"49 dawnych stolic województw + Białogard.",16,MUTED)
+	txt(42,595,"Dostępne miasta: %d z %d." % [Cities.PLAYABLE.size(),Cities.HISTORICAL.size()+1],15,MUTED)
+	if pages > 1:
+		button(Rect2(24,628,128,42),"Poprzednia","city_page",-1,PANEL2,picker_page == 0,14)
+		button(Rect2(328,628,128,42),"Następna","city_page",1,PANEL2,picker_page >= pages-1,14)
+		center(240,655,"%d / %d" % [picker_page+1,pages],15,MUTED)
+	if has_career: button(Rect2(24,688,432,49),"Wróć do obecnej firmy","profile_back",-1,PANEL2)
+
+func draw_company_input() -> void:
+	var city: String = Cities.name_for(selected_city)
+	eyebrow(24,155,city.to_upper())
+	strong(24,197,"Jak się nazywa firma?" if company_mode != "rename" else "Zmień nazwę firmy",28)
+	box(Rect2(24,219,432,201),PANEL,17)
+	eyebrow(44,242,"NAZWA FIRMY  /  DO 28 ZNAKÓW")
+	button(Rect2(44,330,392,54),"Zapisz nazwę" if company_mode == "rename" else "Rozpocznij w mieście","save_company",-1,GOLD,Cities.clean_name(company_edit.text).is_empty(),17)
+	button(Rect2(24,442,432,48),"Wróć","company_back",-1,PANEL2)
+	if company_mode == "reset": txt(24,524,"Nowa firma zastąpi dotychczasowy zapis w tym mieście.",14,MUTED)
+	else: txt(24,524,"Nazwę możesz później zmienić w ustawieniach.",14,MUTED)
+
+func draw_shop() -> void:
+	box(Rect2(24,161,432,315),PANEL,19)
+	eyebrow(44,197,"USTAWIENIA")
+	strong(44,236,"Opcje",32)
+	button(Rect2(44,263,392,49),"Wybierz miasto lub wznów inną firmę","profile",-1,MINT)
+	button(Rect2(44,324,392,49),"Zmień nazwę firmy","rename",-1,PANEL2)
+	button(Rect2(44,385,392,49),"Wróć na mapę","cancel",-1,PANEL2)
+	button(Rect2(24,501,432,50),"Zacznij od nowa w tym mieście","reset_prompt",-1,PANEL2)
+
+func draw_reset() -> void:
+	box(Rect2(24,161,432,319),PANEL,19)
+	eyebrow(44,197,"NOWA GRA")
+	strong(44,245,"Zacząć od zera?",27)
+	txt(44,289,"Nowy zapis zastąpi firmę tylko w tym mieście.",17,MUTED)
+	button(Rect2(44,323,392,50),"Tak, zacznij od nowa","reset_game")
+	button(Rect2(44,398,392,50),"Wróć bez zmian","cancel",-1,PANEL2)
+
+func lot_world(id: int) -> Vector2:
+	if id < State.LOT_START: return state.layout.LEGACY_PINS[id]
+	var l: Dictionary = state.layout.LOTS[state.lot_id(id)]
+	return Vector2(l.x,l.y)
+
+func draw_city() -> void:
+	var w := map_view.size.x
+	var h := map_view.size.y
+	draw_rect(map_view,Color("#213747"))
+	var origin := project_map(Vector2.ZERO)
+	var dst := map_view.intersection(Rect2(origin,WORLD*zoom))
+	if dst.has_area() and map_art != null:
+		var ratio := map_art.get_size()/WORLD
+		draw_texture_rect_region(map_art,dst,Rect2((dst.position-origin)/zoom*ratio,dst.size/zoom*ratio))
+	draw_zone_boundaries()
+	draw_traffic()
+	draw_map_work()
+	pin_bounds.clear()
+	pin_bounds.append(Rect2(0,0,w,83))
+	pin_bounds.append(Rect2(0,h-100,w,100))
+	pin_bounds.append(Rect2(w-68,89,68,166))
+	for item in state.layout.MAP_LABELS:
+		if zoom >= float(item[2]): map_label(item[1],item[0])
+	var board: Array[int] = state.offers()
+	var nearby: int = state.referral_id()
+	if state.valid_job(focus) and (focus in board or (state.active and state.job == focus)): draw_lot(focus)
+	if nearby >= 0 and nearby != focus: draw_lot(nearby)
+	for i in board:
+		if i != focus and i != nearby: draw_lot(i)
+	if state.active and state.job != focus: draw_lot(state.job)
+	for z in range(state.zone_count()):
+		var tag: String = state.zone_name(z)
+		if zoom < .64 or z == 0: draw_pin(project_map(state.layout.ZONE_POINTS[z]),tag,MUTED,ZONE_LOCK+z,not state.zone_open(z),true)
+	if zoom >= .64:
+		if not state.away() or state.branch:
+			draw_pin(project_map(state.layout.BASE_PT),"Filia" if state.away() else "Baza",MINT,BASE_ID,false,true)
+		draw_pin(project_map(state.layout.SHOP_PT),"Sklep",Color("#b4d9f7"),SHOP_ID,false,true)
+	draw_map_hud(w,h,board.size())
+	if not sheet_mode.is_empty(): draw_sheet(w,h,board)
+
+func draw_map_hud(w: float,h: float, count: int) -> void:
+	box(Rect2(16,17,w-32,57),Color("#111d2ded"),17,Color("#315065"))
+	box(Rect2(25,27,36,36),Color("#365c68"),11)
+	roller(Vector2(43,42),GOLD,.45)
+	strong(72,45,Cities.name_for(state.city_id),21)
+	var brand: String = state.company_name
+	while font.get_string_size(brand,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x > w-241: brand = brand.left(brand.length()-1)
+	txt(73,62,brand,12,MUTED)
+	var money := "%d zł" % state.cash
+	var mlen := FONT_BOLD.get_string_size(money,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
+	strong(w-30-mlen,41,money,16,GOLD)
+	var rep := "%d REP" % state.reputation
+	var rlen := FONT_BOLD.get_string_size(rep,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x
+	strong(w-30-rlen,60,rep,12,MINT)
+	var overview_label := "Całość" if not overview_mode else "Wróć"
+	button(Rect2(w-64,96,48,48),overview_label,"overview",-1,PANEL2,false,12)
+	button(Rect2(w-64,150,48,48),"+","zoom",1,PANEL2,false,24)
+	button(Rect2(w-64,204,48,48),"−","zoom",-1,PANEL2,false,24)
+	button(Rect2(18,96,92,42),"Ranking","rank",-1,PANEL2,false,14)
+	if state.branch:
+		var other: int = 1-state.city_id
+		var remote_seconds: int = state.branch_crew_seconds(other)
+		var other_label := Cities.name_for(other)
+		var r := Rect2(18,145,111,40)
+		button(r,other_label,"visit",other,MINT,not state.can_visit(other),14)
+		if remote_seconds > 0:
+			box(Rect2(18,188,111,20),Color("#142b36eb"),7)
+			center_bold(73.5,202,"PRACUJE · %d s" % remote_seconds,9,MINT)
+	box(Rect2(16,h-91,w-32,74),Color("#111d2ded"),24,Color("#315065"))
+	var segment := (w-48)/4.0
+	var names := ["Baza","Oferty","Sklep","Opcje"]
+	var actions := ["base","board","tools","shop"]
+	for i in range(4):
+		var r := Rect2(24+segment*i,h-85,segment,62)
+		var chosen := i == 1 and not sheet_mode.is_empty()
+		if chosen: box(r.grow(-3),Color("#2f4e5b"),17)
+		var mid := r.get_center().x
+		nav_icon(Vector2(mid,h-62),i,MINT if i == 1 else MUTED)
+		center_bold(mid,h-34,names[i],13,MINT if i == 1 else TEXT)
+		hits.append([r,actions[i],-1])
+		if i == 1 and count > 0:
+			draw_circle(Vector2(mid+17,h-69),9,GOLD,true,-1,true)
+			center_bold(mid+17,h-66,str(count),9,DARK)
+	var cr := Rect2(18,h-119,112,22)
+	box(cr,Color("#172737ce"),8)
+	center_bold(74,h-105,"BDOT10k · GUGiK",9,MUTED)
+	hits.append([cr,"map_credits",-1])
+	if state.active:
+		if state.crew_until >= 0:
+			button(Rect2(w-175,h-126,157,28),"Ekipa pracuje · %ds" % ceili(maxf(0,state.crew_until-state.market_time)),"resume",-1,MINT,true,12)
+		else:
+			button(Rect2(w-157,h-126,139,28),"Wróć do pracy","resume",-1,MINT,false,12)
+
+func nav_icon(p: Vector2,index: int,c: Color) -> void:
+	match index:
+		0:
+			draw_polyline(PackedVector2Array([p+Vector2(-11,-1),p+Vector2(0,-10),p+Vector2(11,-1)]),c,2,true)
+			draw_rect(Rect2(p+Vector2(-7,-1),Vector2(14,10)),c,false,2)
+		1:
+			draw_rect(Rect2(p+Vector2(-8,-10),Vector2(16,20)),c,false,2)
+			for i in range(3): draw_line(p+Vector2(-4,-5+i*5),p+Vector2(4,-5+i*5),c,2,true)
+		2:
+			draw_rect(Rect2(p+Vector2(-10,-5),Vector2(20,13)),c,false,2)
+			draw_rect(Rect2(p+Vector2(-4,-9),Vector2(8,4)),c,false,2)
+		3:
+			for i in [-7,0,7]: draw_circle(p+Vector2(i,0),2,c,true,-1,true)
+
+func draw_sheet(w: float,h: float,board: Array[int]) -> void:
+	var shown := board.duplicate()
+	if state.active: shown.push_front(state.job)
+	var pane_w := minf(w-24,520)
+	var pane_x := (w-pane_w)*.5
+	var drawer_h := 286.0
+	var valid_detail: bool = sheet_mode == "detail" and state.valid_job(focus)
+	var active_quote: bool = valid_detail and state.active and state.job == focus
+	var seconds: int = state.left(focus) if valid_detail and not active_quote and offer_sheet_is_current(focus) else 0
+	var showing_referral: bool = valid_detail and (seconds > 0 or active_quote) and state.details(focus).has("referral_from")
+	var requirements: Array[String] = []
+	var payable := 0
+	var material_cost := 0
+	var travel_cost := 0
+	var shortfall := 0
+	var needs_tools := false
+	if active_quote:
+		payable = state.material_paid
+		travel_cost = state.travel_paid
+		material_cost = maxi(0,payable-travel_cost)
+	elif seconds > 0:
+		payable = state.materials(focus)
+		material_cost = state.material_quote(focus)
+		travel_cost = state.travel_fee(focus)
+		shortfall = maxi(0,payable-state.cash)
+		requirements = state.non_cash_requirements(focus)
+		for tool_id in state.job_tools(focus):
+			if tool_id not in state.gear:
+				needs_tools = true
+				break
+		drawer_h = 324.0 + (23.0 if showing_referral else 0.0)
+		if (requirements.is_empty() and shortfall == 0) or state.active: drawer_h += 25.0
+		drawer_h += 23.0 if shortfall > 0 else 0.0
+		if not requirements.is_empty():
+			drawer_h += 21.0 + mini(5,requirements.size())*21.0
+	elif sheet_mode == "board":
+		drawer_h = 115+mini(5,shown.size())*50
+	var top := maxf(94,h-103-drawer_h)+(1.0-ease(sheet_progress,0.29))*68.0
+	var pane := Rect2(pane_x,top,pane_w,minf(drawer_h,h-100-top))
+	if pane.size.y < 70: return
+	sheet_area = pane
+	box(Rect2(pane.position+Vector2(0,4),pane.size),Color("#071722ad"),24)
+	box(pane,Color("#111e2df9"),24,Color("#456777"))
+	box(Rect2(w*.5-19,top+9,38,4),Color("#6e8996"),3)
+	var x := pane.position.x+20
+	var close := Rect2(pane.end.x-55,top+19,40,40)
+	button(close,"×","close_sheet",-1,PANEL2,false,20)
+	var bottom := pane.end.y-63
+	if sheet_mode == "board":
+		eyebrow(x,top+35,"RYNEK ZLECEŃ")
+		strong(x,top+66,"Co jest do zrobienia?",24)
+		for n in range(mini(shown.size(),5)):
+			var id: int = shown[n]
+			var j: Dictionary = state.details(id)
+			var r := Rect2(x,top+81+n*50,pane_w-40,44)
+			var go: bool = state.active and state.job == id
+			var ready: bool = go or state.missing_requirements(id).is_empty()
+			var referred: bool = j.has("referral_from")
+			box(r,Color("#312a4d") if referred else Color("#213748"),12)
+			if referred:
+				txt(x+12,r.position.y+15,"Z POLECENIA",10,Color("#e4caff"))
+				strong(x+12,r.position.y+33,String(j.name).left(25),14,TEXT)
+			else:
+				strong(x+12,r.position.y+28,String(j.name).left(26),15,MINT if go else TEXT)
+			var money_only: bool = not go and state.cash < state.materials(id) and state.non_cash_requirements(id).is_empty()
+			var tag := "W toku" if go else ("%d zł" % j.pay if ready else ("Brak środków" if money_only else "Ma wymagania"))
+			var len := font.get_string_size(tag,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
+			txt(r.end.x-len-11,r.position.y+28,tag,13,GOLD if ready else MUTED)
+			hits.append([r,"locate_offer",id])
+		return
+	if state.valid_job(focus):
+		var t: int = state.trade_id(focus)
+		var j: Dictionary = state.details(focus) if active_quote or sheet_quote.is_empty() else sheet_quote
+		var descriptor: String = "Z POLECENIA" if showing_referral else State.TRADES[t].to_upper()
+		eyebrow(x,top+37,descriptor+"  /  "+String(j.client).to_upper().left(27))
+		strong(x,top+69,String(j.name).left(33),24)
+		var rooms: Array = j.get("rooms",[])
+		if not rooms.is_empty():
+			var scopes: Array = j.get("room_scopes",[])
+			if scopes.size() == rooms.size():
+				for i in range(rooms.size()):
+					var item := "%s: %s" % [rooms[i],String(scopes[i]).to_lower()]
+					txt(x,top+(94.0 if rooms.size() == 1 else 85.0+15*i),item,13,MUTED)
+			else:
+				var labels := PackedStringArray()
+				for room in rooms: labels.append(String(room))
+				txt(x,top+94,"  ·  ".join(labels),14,MUTED)
+		var gap := (pane_w-52)*.5
+		info_tile(Rect2(x,top+108,gap,56),"PRZYCHÓD","%d zł" % j.pay,GOLD)
+		if active_quote or seconds > 0:
+			info_tile(Rect2(x+gap+12,top+108,gap,56),"ZAROBEK PO KOSZTACH","%d zł" % (j.pay-payable),MINT)
+		var breakdown := "Materiały: %d zł" % material_cost
+		if travel_cost > 0: breakdown += "   ·   Dojazd: %d zł" % travel_cost
+		if active_quote:
+			txt(x,top+186,breakdown,14,MUTED)
+			strong(x,top+208,"Opłacono przy przyjęciu: %d zł" % payable,16,MINT)
+			if state.crew_until >= 0:
+				button(Rect2(x,bottom,pane_w-40,47),"Ekipa pracuje","resume",-1,MINT,true)
+			else:
+				button(Rect2(x,bottom,pane_w-40,47),"Wróć do pracy","resume",-1,MINT)
+		elif seconds <= 0:
+			txt(x,top+191,"Ta oferta już wygasła.",15,MUTED)
+			button(Rect2(x,bottom,pane_w-40,47),"Pokaż aktualne oferty","board",-1,MINT)
+		else:
+			txt(x,top+185,breakdown,14,MUTED)
+			strong(x,top+207,"Do zapłaty przy przyjęciu: %d zł" % payable,16,GOLD)
+			txt(x,top+229,"Gra pobierze tę kwotę automatycznie.",14,MUTED)
+			txt(x,top+249,"Oferta ważna jeszcze %d s" % seconds,13,MUTED)
+			var requirement_y := top+271.0
+			if showing_referral:
+				txt(x,requirement_y,"Polecił Cię klient: " + String(j.referral_from),13,Color("#e4caff"))
+				requirement_y += 23.0
+			if shortfall > 0:
+				strong(x,requirement_y,"Brakuje %d zł do przyjęcia." % shortfall,15,GOLD)
+				requirement_y += 23.0
+			if not requirements.is_empty():
+				strong(x,requirement_y,"Niespełnione wymagania:",14,MUTED)
+				for n in range(mini(5,requirements.size())):
+					txt(x,requirement_y+21.0*(n+1),"•  "+requirements[n],14,TEXT)
+			if state.active:
+				var busy_city := Cities.name_for(state.city_id)
+				var local_text := "%s: oddaj zakończone zlecenie." % busy_city if state.ready_to_invoice() else "%s: ta baza ma już zlecenie." % busy_city
+				strong(x,bottom-10,local_text,14,MINT)
+				button(Rect2(x,bottom,pane_w-40,47),"Pokaż zlecenie tej bazy","locate_offer",state.job,MINT)
+			elif shortfall > 0 and needs_tools:
+				var half := (pane_w-52)*.5
+				button(Rect2(x,bottom,half,47),"Wróć do ofert","board",-1,MINT,false,14)
+				button(Rect2(x+half+12,bottom,half,47),"Zobacz wyposażenie","tools",-1,PANEL2,false,13)
+			elif shortfall > 0 or (not requirements.is_empty() and not needs_tools):
+				button(Rect2(x,bottom,pane_w-40,47),"Wróć do ofert","board",-1,MINT)
+			elif needs_tools:
+				button(Rect2(x,bottom,pane_w-40,47),"Zobacz wyposażenie","tools",-1,PANEL2)
+			else:
+				var crew_reason: String = state.dispatch_requirements(focus)
+				var can_accept: bool = state.can_begin(focus)
+				if not crew_reason.is_empty(): txt(x,bottom-10,crew_reason,13,MUTED)
+				var half := (pane_w-52)*.5
+				button(Rect2(x,bottom,half,47),"Pracuj na miejscu","start",focus,GOLD,not can_accept,15)
+				button(Rect2(x+half+12,bottom,half,47),"Zleć ekipie","crew_offer",focus,MINT,not can_accept or not crew_reason.is_empty(),15)
+	elif focus >= ZONE_LOCK and focus < ZONE_LOCK+state.zone_count():
+		var z := focus-ZONE_LOCK
+		eyebrow(x,top+37,"OBIEG ZLECEŃ  /  DZIELNICA")
+		strong(x,top+75,state.zone_name(z),23)
+		txt(x,top+110,"Rynek otwarty · Twoja reputacja: %d REP" % state.district_rep(z) if state.zone_open(z) else state.zone_requirement(z),16,MUTED)
+		button(Rect2(x,top+174,pane_w-40,41),"Reputacja i kampanie","rank_district",z,PANEL2,false,15)
+		if not state.zone_open(z): txt(x,top+138,state.zone_gear(z),15,MUTED)
+		button(Rect2(x,bottom,pane_w-40,47),"Oferty" if state.zone_open(z) else "Wykup obszar","board" if state.zone_open(z) else "unlock_zone",z,MINT,not state.zone_open(z) and not state.zone_eligible(z))
+	else:
+		var is_base := focus == BASE_ID
+		eyebrow(x,top+37,"TWOJA FIRMA")
+		strong(x,top+76,("Filia ekipy" if state.away() else "Baza ekipy") if is_base else "Sklep narzędziowy",25)
+		txt(x,top+116,"Zatrudnianie i rozwój dzielnic." if is_base else "Narzędzia odblokowują nowe rodzaje robót.",16,MUTED)
+		button(Rect2(x,bottom,pane_w-40,47),"Otwórz","base" if is_base else "tools",-1,MINT)
+
+func info_tile(r: Rect2,title: String,value: String,c: Color) -> void:
+	box(r,Color("#203546"),12)
+	txt(r.position.x+11,r.position.y+18,title,11,MUTED)
+	strong(r.position.x+11,r.position.y+43,value,19,c)
+
+func map_label(world_at: Vector2, label: String) -> void:
+	var pos2 := project_map(world_at)
+	var r := Rect2(pos2-Vector2(52,9),Vector2(104,18))
+	if not map_view.encloses(r): return
+	box(r,Color("#203b4ca0"),7)
+	center_bold(pos2.x,pos2.y+3.5,label,11,Color("#eef7f3"))
+
+func draw_zone_boundaries() -> void:
+	if cam != shaped_cam or zoom != shaped_zoom:
+		shaped_cam = cam
+		shaped_zoom = zoom
+		zone_shapes = []
+		zone_lines = []
+		var quad := PackedVector2Array([map_view.position,Vector2(map_view.end.x,map_view.position.y),map_view.end,Vector2(map_view.position.x,map_view.end.y)])
+		# The geometry comes from named roads and local barriers rather than administrative borders.
+		var constants: Dictionary = state.layout.get_script_constant_map()
+		var polygons: Array = constants.get("ZONE_POLYGONS",[])
+		for polygon in polygons:
+			var shape := PackedVector2Array()
+			for vertex in polygon: shape.append(project_map(vertex))
+			zone_shapes.append(Geometry2D.intersect_polygons(shape,quad))
+			shape.append(shape[0])
+			zone_lines.append(Geometry2D.intersect_polyline_with_polygon(shape,quad))
+	for z in range(zone_shapes.size()):
+		if not state.zone_open(z):
+			for fill in zone_shapes[z]:
+				if fill.size() > 2: draw_colored_polygon(fill,Color("#21394b60"))
+		var color := Color("#365662be") if state.zone_open(z) else Color("#eecca3eb")
+		for border in zone_lines[z]:
+			if border.size() > 1: draw_polyline(border,color,2.0,true)
+
+var site_map_key := -1
+var site_arrived_in := 0.0
+var service_trace: Array = []
+
+func road_trace(way: Array) -> Array:
+	var length := 0.0
+	var edges: Array = []
+	for i in range(way.size()-1):
+		var a: Vector2 = way[i]
+		var b: Vector2 = way[i+1]
+		var span := a.distance_to(b)
+		if span < .001: continue
+		length += span
+		edges.append([length,a,b,span,(b-a)/span])
+	return [length,edges]
+
+func init_traffic() -> void:
+	traffic.clear()
+	for way in state.layout.CITY_TRAFFIC:
+		var trace := road_trace(way)
+		if trace[0] > 30: traffic.append(trace)
+
+func road_sample(trace: Array, distance: float) -> Array:
+	var distance_on_road := clampf(distance,0.0,trace[0])
+	var edges: Array = trace[1]
+	var lower := 0
+	var high := edges.size()-1
+	# Split search so a long route from the base is cheap to sample on a phone.
+	while lower < high:
+		var mid := (lower+high)/2
+		if distance_on_road <= float(edges[mid][0]): high = mid
+		else: lower = mid+1
+	var edge: Array = edges[lower]
+	var a: Vector2 = edge[1]
+	var b: Vector2 = edge[2]
+	var f := clampf(1.0-(float(edge[0])-distance_on_road)/float(edge[3]),0,1)
+	var axis: Vector2 = edge[4]
+	var nearby := 3.1/float(edge[3])
+	if f < nearby and lower > 0:
+		var prev: Vector2 = edges[lower-1][4]
+		var along := axis.lerp(prev,0.5*(1.0-f/nearby))
+		if along.length_squared() > .02: axis = along.normalized()
+	elif f > 1.0-nearby and lower+1 < edges.size():
+		var next_axis: Vector2 = edges[lower+1][4]
+		var along := axis.lerp(next_axis,0.5*(1.0-(1.0-f)/nearby))
+		if along.length_squared() > .02: axis = along.normalized()
+	return [a.lerp(b,f),axis]
+
+func draw_traffic() -> void:
+	if overview_mode or zoom < .82: return
+	var colors := [Color("#f0deba"),Color("#688e9d"),Color("#c46f56"),Color("#dfebdc"),Color("#879e75")]
+	for i in range(traffic.size()):
+		var route: Array = traffic[i]
+		var length: float = route[0]
+		var speed := 13.5+float(i%7)*1.4
+		var clock := fposmod(elapsed*speed+float(i)*122.0,length+36.0)
+		if clock >= length: continue
+		var forward := i%2 == 0
+		var distance := clock if forward else length-clock
+		var sample := road_sample(route,distance)
+		var heading: Vector2 = sample[1] if forward else -sample[1]
+		var shoulder := Vector2(-heading.y,heading.x)*1.37
+		var c: Color = colors[i%colors.size()]
+		# Fade at path entries and exits instead of jumping to an unrelated street.
+		var alpha := minf(1.0,minf(clock,length-clock)/9.0)
+		map_vehicle(sample[0]+shoulder,heading,Color(c,alpha),false)
+
+func map_vehicle(world: Vector2, axis: Vector2, color: Color, van: bool) -> void:
+	var p := project_map(world)
+	if not map_view.grow(-20).has_point(p): return
+	draw_set_transform(p,axis.angle(),Vector2(.86,.67)*clampf(zoom,.65,2.7))
+	var len := 14.0 if van else 10.0
+	box(Rect2(-len*.5+1,-2,len+1,7),Color(0.16,0.21,0.19,.40*color.a),2)
+	draw_rect(Rect2(-len*.34,-3.3,2.2,6.6),Color(0.14,0.18,0.19,color.a))
+	draw_rect(Rect2(len*.23,-3.3,2.2,6.6),Color(0.14,0.18,0.19,color.a))
+	box(Rect2(-len*.5,-3,len,6),color,2)
+	draw_rect(Rect2(len*.23,-2.7,2.3,5.4),Color(0.20,0.33,0.37,color.a))
+	if van: draw_line(Vector2(-4,-2),Vector2(0,2),Color(.32,.50,.48,color.a),1.1,true)
+	draw_line(Vector2(len*.45,-1.7),Vector2(len*.45,1.7),Color(.97,.93,.82,color.a),1,true)
+	draw_set_transform(Vector2.ZERO)
+
+func map_work_progress() -> float:
+	var sum := 0.0
+	for v in state.progress: sum += float(v)
+	return sum/maxi(1,state.progress.size())
+
+func refresh_map_trip() -> void:
+	if not state.active:
+		site_map_key = -1
+		service_trace.clear()
+		return
+	var current_key: int = state.job+state.city_id*10000
+	if current_key == site_map_key: return
+	site_map_key = current_key
+	site_arrived_in = elapsed+3.45
+	var parcel: int = state.lot_for_job(state.job)
+	service_trace = road_trace(state.layout.SERVICE_ROUTES[parcel])
+
+func draw_map_work() -> void:
+	refresh_map_trip()
+	if not state.active or zoom < .82: return
+	var world := lot_world(state.job)
+	var at := project_map(world)
+	var finished: bool = state.ready_to_invoice()
+	var progress := map_work_progress()
+	if not finished and not service_trace.is_empty() and float(service_trace[0]) > 0:
+		var remaining := clampf((site_arrived_in-elapsed)/3.45,0,1)
+		var length: float = service_trace[0]
+		# Show the final approach along the connected route, rather than a sped-up trip across town.
+		var distance := length-minf(length*.98,85.0)*remaining
+		var sample := road_sample(service_trace,distance)
+		var direction: Vector2 = sample[1]
+		var curb := Vector2(-direction.y,direction.x)
+		if remaining < .22:
+			var end := road_sample(service_trace,length)
+			var side: float = (world-Vector2(end[0])).dot(Vector2(-end[1].y,end[1].x))
+			var target := 2.45 if side >= 0 else -2.45
+			var offset := lerpf(target,1.37,remaining/.22)
+			map_vehicle(sample[0]+curb*offset,direction,Color("#f4d293"),true)
+		else:
+			map_vehicle(sample[0]+curb*1.37,direction,Color("#f4d293"),true)
+	if not map_view.grow(-23).has_point(at): return
+	var radius := clampf(zoom*9,8,19)
+	draw_arc(at,radius,0,TAU,32,Color("#1a3b3b90"),2.6,true)
+	var ink := Color("#b2f3c7") if finished else Color("#ffcf83")
+	var complete := 1.0 if finished else progress
+	if complete > 0.0: draw_arc(at,radius,-PI*.5,-PI*.5+TAU*complete,32,ink,2.8,true)
+	if zoom < 1.12: return
+	var gear_at := at+Vector2(radius*.69,radius*.73)
+	if not finished:
+		for i in range(3):
+			var p := gear_at+Vector2(i*5,0)
+			site_polygon([p+Vector2(-2,2),p+Vector2(0,-3),p+Vector2(2,2)],Color("#ec9c57"))
+		var m := gear_at+Vector2(-10+4*sin(elapsed*3),-3)
+		draw_circle(m+Vector2(1,2),2.7,Color("#3f463d88"),true,-1,true)
+		draw_circle(m,2.2,Color("#fce5a4"),true,-1,true)
+
+func draw_lot(i: int) -> void:
+	var is_active: bool = state.active and state.job == i
+	var t: int = state.trade_id(i)
+	var referred: bool = state.is_referral(i)
+	var label := "Polecenie" if referred else "%d zł" % state.details(i).pay
+	if is_active:
+		label = "GOTOWE" if state.ready_to_invoice() else ("EKIPA" if state.crew_until >= 0 else "W TOKU · %d%%" % floori(map_work_progress()*100))
+	var tint: Color = [GOLD,Color("#b6dcaa"),Color("#b9ddf5"),Color("#efb3a7"),Color("#d9c5f2")][t]
+	var locked: bool = not is_active and not state.missing_requirements(i).is_empty()
+	draw_pin(project_map(lot_world(i)),label,MINT if is_active else (Color("#d5b9ff") if referred else tint),i,locked)
+
+func draw_pin(a: Vector2, badge: String, tint: Color, id: int, locked := false, small := false) -> void:
+	if not map_view.grow(-11).has_point(a): return
+	var selected := focus == id
+	var ht := 29.0 if small else 37.0
+	var fs := 11 if small else 14
+	var w := maxf(50.0,FONT_BOLD.get_string_size(badge,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x+(30.0 if locked else 18.0))
+	var p := a + Vector2(0,-17)
+	var r := Rect2()
+	for shift in [Vector2.ZERO,Vector2(0,-38),Vector2(0,42),Vector2(56,0),Vector2(-56,0),Vector2(43,42),Vector2(-43,42),Vector2(0,79),Vector2(0,-74)]:
+		var opt := Rect2(p+shift-Vector2(w*.5,ht*.5),Vector2(w,ht))
+		if not map_view.grow(-6).encloses(opt): continue
+		var overlaps := false
+		for obstacle in pin_bounds:
+			if opt.grow(4).intersects(obstacle):
+				overlaps = true
+				break
+		if overlaps: continue
+		r = opt
+		break
+	if not r.has_area(): return
+	pin_bounds.append(r)
+	var color := Color("#f4cfc1") if locked else tint
+	draw_line(a,r.get_center(),Color("#263d4cf0"),2,true)
+	draw_circle(a,4,color,true,-1,true)
+	var fill := color if selected else Color("#162635f5")
+	box(Rect2(r.position+Vector2(0,3),r.size),Color("#0c172486"),12)
+	box(r,fill,12,color,2 if selected else 1)
+	var ink := DARK if selected else color
+	if locked:
+		var q := r.position+Vector2(13,ht*.5)
+		draw_arc(q-Vector2(0,2),3.2,PI,TAU,16,ink,1.5,true)
+		draw_rect(Rect2(q-Vector2(4,2),Vector2(8,7)),ink,false,1.5)
+	center_bold(r.get_center().x+(7 if locked else 0),r.get_center().y+fs*.34,badge,fs,ink)
+	hits.append([r.grow(4),"focus",id])
+
+func draw_base() -> void:
+	eyebrow(24,156,"FIRMA  /  " + Cities.name_for(state.city_id).to_upper())
+	strong(24,193,"Baza firmy",30)
+	if state.expanded:
+		var other: int = 1-state.city_id
+		button(Rect2(272,156,184,45),"Przełącz: " + Cities.name_for(other),"base_visit",other,MINT,not state.can_visit(other),14)
+	for i in range(5):
+		button(Rect2(24+87*i,211,84,42),["Ekipa","Garaż","Hurtownie","Ekspansja","Dzielnice"][i],"base_tab",i,MINT if i == base_tab else PANEL2,false,13)
+	match base_tab:
+		0: draw_base_crew()
+		1: draw_garage()
+		2: draw_suppliers()
+		3: draw_expansion()
+		4: draw_districts()
+	button(Rect2(24,719,432,51),"Wróć na mapę","city",-1,PANEL2)
+
+func draw_base_crew() -> void:
+	box(Rect2(24,272,432,161),PANEL,18)
+	strong(43,304,"Twoja ekipa",24)
+	if state.helper:
+		var kit := "Zestaw do malowania kupisz w sklepie."
+		if not state.crew_ready() and 3 in state.gear: kit = "Pomocnik korzysta z firmowej pilarki."
+		if state.crew_kit == 1: kit = "Pomocnik: zestaw podstawowy"
+		if state.crew_kit == 2: kit = "Pomocnik: zestaw PRO"
+		if 7 in state.gear: kit = "Pomocnik: narzędzia fachowe"
+		txt(43,336,kit,16,MUTED)
+		button(Rect2(43,366,177 if state.branch and state.away() else 394,44),"Kup sprzęt","tools",-1,MINT)
+		if state.branch and state.away():
+			button(Rect2(228,366,209,44),"Zatrudnij (%d/3)" % state.staffed(),"hire",-1,MINT,state.staffed() >= 3 or not state.can_spend(State.HIRE_COST),15)
+	else:
+		txt(43,336,"Zatrudnij pomocnika. Wymaga 5 reputacji.",16,MUTED)
+		button(Rect2(43,366,394,44),"Zatrudnij  /  %d zł" % State.HIRE_COST,"hire",-1,MINT,not state.can_spend(State.HIRE_COST) or state.reputation < State.HIRE_MIN_REP)
+	box(Rect2(24,451,432,117),PANEL,17)
+	eyebrow(43,480,"RYNEK LOKALNY")
+	button(Rect2(43,499,394,44),"Dzielnice · %d/%d otwartych" % [state.unlocked.size(),state.zone_count()],"base_tab",4,MINT,false,16)
+
+func draw_districts() -> void:
+	for z in range(state.zone_count()):
+		var top := 269.0 + z*71.0
+		box(Rect2(24,top,432,64),PANEL,15)
+		strong(42,top+24,state.zone_name(z),17)
+		txt(42,top+47,"Twoja reputacja: %d REP" % state.district_rep(z) if state.zone_open(z) else state.zone_requirement(z),13,MINT if state.zone_open(z) else MUTED)
+		button(Rect2(319,top+13,118,36),"Na mapie","district",z,PANEL2,false,13)
+
+func draw_garage() -> void:
+	var level: int = state.van_level()
+	box(Rect2(24,272,432,259),PANEL,18)
+	eyebrow(43,303,"TRANSPORT  /  " + Cities.name_for(state.city_id).to_upper())
+	strong(43,341,["Brak dostawczaka","Dostawczak · 1/2","Dostawczak PRO · 2/2"][level],25)
+	if state.away() and not state.branch:
+		txt(43,375,"Na razie dojeżdżasz autem z głównej bazy.",15,MUTED)
+		txt(43,405,"Dojazd do zlecenia: %d zł." % state.commute_rate(),15,MUTED)
+		button(Rect2(43,448,394,48),"Przejdź do ekspansji","base_tab",3,MINT,false,16)
+	elif level == 0:
+		var note := "Bez auta: %d zł za lokalny dowóz." % State.LOCAL_TRAVEL if state.away() else "Pozwala otworzyć rynek w drugim mieście."
+		txt(43,375,note,15,MUTED)
+		txt(43,405,"Wymagana reputacja: %d." % State.VAN_REP,15,MUTED)
+		button(Rect2(43,448,394,48),"Kup dostawczak · %d zł" % State.VAN_COST,"van",-1,GOLD,not state.van_eligible(),16)
+	elif level == 1:
+		txt(43,375,"Ekipa ma własny transport w tej bazie.",15,MINT)
+		txt(43,405,"PRO: zlecenia oddane ekipie trwają o 15% krócej.",15,MUTED)
+		button(Rect2(43,448,394,48),"Ulepsz do PRO · %d zł" % State.VAN_UPGRADE,"van_upgrade",-1,GOLD,not state.van_upgrade_eligible(),16)
+	else:
+		txt(43,375,"Zlecenia oddane ekipie trwają o 15% krócej.",15,MINT)
+		txt(43,405,"Dojazd przed otwarciem filii też jest tańszy." if not state.away() else "Bez opłaty za lokalny dowóz.",15,MUTED)
+		button(Rect2(43,448,394,48),"Najwyższy poziom","",-1,PANEL2,true,16)
+
+func draw_suppliers() -> void:
+	for level in [1,2]:
+		var y: float = 272.0 + (level-1)*205.0
+		box(Rect2(24,y,432,189),PANEL,18)
+		eyebrow(43,y+30,"KONTRAKT %d  /  HURTOWNIA" % level)
+		strong(43,y+66,"−%d%% na materiały" % State.WHOLESALE_RATES[level],24)
+		var status := "Aktywny w obu miastach" if state.wholesale == level else ("Zastąpiony wyższym rabatem" if state.wholesale > level else "%d reputacji%s" % [State.WHOLESALE_REP[level]," i pierwszy kontrakt" if level == 2 else ""])
+		txt(43,y+99,status,15,MINT if state.wholesale >= level else MUTED)
+		var label := "Podpisano" if state.wholesale >= level else "Podpisz  /  %d zł jednorazowo" % State.WHOLESALE_FEES[level]
+		button(Rect2(43,y+121,394,45),label,"wholesale",level,GOLD,not state.wholesale_eligible(level),16)
+
+func draw_expansion() -> void:
+	var target: int = state.expansion_city()
+	var name := Cities.name_for(target)
+	box(Rect2(24,272,432,209),PANEL,18)
+	eyebrow(43,303,"DRUGI RYNEK")
+	strong(43,339,name,27)
+	if not state.expanded:
+		txt(43,368,"Dostawczak, %d zleceń i %d reputacji." % [State.EXPANSION_JOBS,State.EXPANSION_REP],15,MUTED)
+		txt(43,396,"Wyższe stawki. Dojazd %d zł za zlecenie." % state.remote_travel(),15,MUTED)
+		button(Rect2(43,417,394,45),"Wejdź na rynek  /  %d zł" % State.EXPANSION_COST,
+			"expansion",-1,GOLD,not state.expansion_eligible(),16)
+	else:
+		txt(43,368,"Wspólny budżet. Każda baza ma własne zasoby." if state.branch else "Przed otwarciem filii: wspólna ekipa i sprzęt.",15,MUTED)
+		txt(43,396,"Dokończ pracę albo oddaj ją wyposażonej ekipie." if state.active and state.crew_until < 0 else "Przełącz bazę, nie zmieniając firmy.",15,MUTED)
+		var dest: int = state.home_city if state.away() else target
+		button(Rect2(43,417,394,45),"Jedź do: " + Cities.name_for(dest),"visit",dest,MINT,not state.can_visit(dest),16)
+	box(Rect2(24,499,432,194),PANEL,18)
+	eyebrow(43,531,"AUTOMATYZACJA  /  " + Cities.name_for(state.city_id).to_upper() if state.branch else "FILIA  /  " + name.to_upper())
+	if state.branch:
+		draw_automation()
+	else:
+		strong(43,562,"Lokalna baza",24)
+		txt(43,593,"Zlecenia w drugim mieście: %d/%d." % [mini(state.away_jobs,State.BRANCH_JOBS),State.BRANCH_JOBS],15,MUTED)
+		button(Rect2(43,623,394,46),"Otwórz filię  /  %d zł" % State.BRANCH_COST,"branch",-1,GOLD,not state.branch_eligible(),16)
+
+func draw_automation() -> void:
+	var level: int = state.auto_level
+	var target: int = mini(level+1,State.AUTO_MAX_LEVEL)
+	var descriptions := ["","Drobne malowanie","Większe malowanie i małe podłogi","Także mieszane remonty i płytki"]
+	strong(43,562,"Automat zleceń · %d/3" % level if level > 0 else "Automat zleceń",24)
+	if level > 0:
+		button(Rect2(303,539,134,30),"Włączony" if state.auto_on else "Wyłączony","toggle_auto",-1,MINT if state.auto_on else PANEL2,false,13)
+		txt(43,591,"Przyjmuje oferty, gdy zarządzasz drugim miastem.",14,MUTED)
+	if level < State.AUTO_MAX_LEVEL:
+		var info := "%d/3: %s · %ds" % [target,descriptions[target],State.AUTO_WAIT[target]]
+		if not state.helper: info = "Najpierw zatrudnij pomocnika w tej bazie."
+		txt(43,619,info,14,MINT if state.helper else MUTED)
+		button(Rect2(43,635,394,40),("Kup automat" if level == 0 else "Ulepsz automat") + " · %d zł" % State.AUTO_FEES[target],"buy_auto",-1,GOLD,not state.can_upgrade_auto(),15)
+	else:
+		txt(43,619,"Dachy i budowy wybierasz ręcznie.",14,MUTED)
+
+
+func draw_tools() -> void:
+	eyebrow(24,155,"SKLEP  /  ZOSTAW %d ZŁ NA MATERIAŁY" % State.RESERVE)
+	strong(24,191,"Narzędzia i wyposażenie",26)
+	button(Rect2(24,206,137,45),"Remont","shop_tab",0,MINT if shop_tab == 0 else PANEL2,false,14)
+	button(Rect2(172,206,137,45),"Budowa","shop_tab",1,MINT if shop_tab == 1 else PANEL2,false,14)
+	button(Rect2(319,206,137,45),"Ekipa","shop_tab",2,MINT if shop_tab == 2 else PANEL2,false,14)
+	match shop_tab:
+		0:
+			tool_row(266,"Wałek · poziom %d/2" % state.tool_level(0),"Poziom 2: malujesz o 45% szybciej.","upgrade",-1,State.UPGRADE_COST,state.upgraded,false,"Ulepsz")
+			gear_row(355,3)
+			gear_row(444,2)
+			gear_row(533,1)
+			gear_row(622,4)
+		1:
+			gear_row(266,5)
+			gear_row(355,6)
+			box(Rect2(24,448,432,103),PANEL,14)
+			eyebrow(40,476,"BUDOWA DOMÓW")
+			txt(40,503,"Betoniarka, laser i 22 reputacji.",16,MUTED)
+			txt(40,528,"Budowy na działkach w otwartych dzielnicach.",14,MUTED)
+		2:
+			if state.crew_kit == 0:
+				tool_row(266,"Zestaw pomocnika","Potrzebny do malowania.","equip",-1,State.KIT_COST,false,not state.helper)
+			else:
+				tool_row(266,"Zestaw pomocnika · poz. %d/2" % state.crew_kit,"Poziom 2: pomocnik maluje szybciej.","crew_pro",-1,State.CREW_PRO_COST,state.crew_kit == 2,false,"Ulepsz")
+			txt(39,383,"Do podłóg może używać firmowej pilarki.",15,MUTED)
+			gear_row(444,7)
+	button(Rect2(24,727,432,48),"Wróć na mapę","city",-1,PANEL2)
+
+func gear_row(y: float,id: int) -> void:
+	for g in State.GEAR:
+		if g.id == id:
+			var level: int = state.tool_level(id)
+			if level == 0:
+				tool_row(y,g.name,g.desc,"gear",id,g.cost,false,id == 7 and not state.crew_ready())
+			else:
+				var reason := "Poziom %d/2  ·  %s" % [level,"Praca szybsza" if level == 2 else "Ulepsz, by pracować szybciej"]
+				tool_row(y,g.name,reason,"gear_pro",id,state.tool_upgrade_cost(id),level == 2,false,"Ulepsz")
+			return
+
+func tool_row(y: float, name: String, reason: String, action: String, id: int, cost: int, own: bool, locked := false, verb := "") -> void:
+	box(Rect2(24,y,432,80),PANEL,14)
+	strong(39,y+28,name,17)
+	txt(39,y+58,reason,12,MUTED)
+	var label := "%d zł" % cost if verb.is_empty() else "%s %d zł" % [verb,cost]
+	if own: label = "Poziom maks." if not verb.is_empty() else "Kupiono"
+	elif locked: label = "Zablokowane"
+	button(Rect2(315,y+12,129,52),label,action,id,GOLD,own or locked or not state.can_spend(cost),12)
