@@ -58,7 +58,7 @@ func run() -> void:
 	ck(s.buy_auto() and s.auto_level == 2 and not s.auto_on,"upgrade retains toggle")
 	s.auto_on = true
 	ck(not s.try_auto(),"level 2 at six seconds is still waiting")
-	ck(s.buy_auto() and s.auto_level == 3 and not s.buy_auto(),"upgrade max")
+	ck(s.buy_auto() and s.auto_level == 3 and S.AUTO_MAX_LEVEL == 6,"upgrade to level 3 of 6")
 	ck(s.try_auto() and s.job == 2,"level 3 starts bigger work after five seconds")
 	ck(s.visit_city(1) and s.auto_level == 0,"remote branch starts without automation")
 	var snapshot: Dictionary = JSON.parse_string(JSON.stringify(s.snapshot()))

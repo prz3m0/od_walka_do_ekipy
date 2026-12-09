@@ -381,7 +381,7 @@ func dispatch(action: String, id := -1) -> void:
 		"upgrade":
 			if state.upgrade():
 				save_game()
-				say("Nowy wałek: Twoja praca jest o 45% szybsza.")
+				say("Wałek: poziom %d/%d. Malujesz szybciej." % [state.tool_level(0),State.TOOL_MAX_LEVEL])
 		"equip":
 			if state.equip_crew():
 				save_game()
@@ -389,7 +389,7 @@ func dispatch(action: String, id := -1) -> void:
 		"crew_pro":
 			if state.upgrade_crew():
 				save_game()
-				say("Sprzęt PRO dla pomocnika kupiony.")
+				say("Zestaw pomocnika: poziom %d/%d." % [state.crew_kit,State.CREW_KIT_MAX])
 		"crew_offer":
 			if not offer_sheet_is_current(id):
 				say("Oferty się zmieniły. Sprawdź warunki ponownie.")
@@ -414,7 +414,7 @@ func dispatch(action: String, id := -1) -> void:
 		"upgrade_campaign":
 			if state.upgrade_campaign():
 				save_game()
-				say("Kampania: poziom %d/3." % state.campaign_level)
+				say("Kampania: poziom %d/%d." % [state.campaign_level,State.CAMPAIGN_MAX])
 		"campaign":
 			var result: int = state.launch_campaign(rank_zone,id)
 			if result >= 0:
@@ -425,7 +425,7 @@ func dispatch(action: String, id := -1) -> void:
 				dispatch("city")
 		"buy_auto":
 			if state.buy_auto():
-				say("Automat: poziom %d/3" % state.auto_level)
+				say("Automat: poziom %d/%d" % [state.auto_level,State.AUTO_MAX_LEVEL])
 				save_game()
 		"toggle_auto":
 			if state.auto_level > 0:
@@ -485,7 +485,7 @@ func dispatch(action: String, id := -1) -> void:
 		"gear_pro":
 			if state.upgrade_tool(id):
 				save_game()
-				say("Poziom 2 kupiony. Praca pójdzie szybciej.")
+				say("Poziom %d kupiony. Praca pójdzie szybciej." % state.tool_level(id))
 		"gear":
 			if state.buy_gear(id):
 				save_game()
@@ -580,10 +580,10 @@ func business_action(action: String,id: int) -> void:
 			result = "Dostawczak kupiony dla tej bazy."
 		"van_upgrade":
 			changed = state.upgrade_van()
-			result = "Dostawczak PRO gotowy."
+			result = "Dostawczak: poziom %d/%d." % [state.van_level(),State.VAN_MAX_LEVEL]
 		"wholesale":
 			changed = state.buy_wholesale(id)
-			if id in [1,2]: result = "Hurtownia: rabat %d%% od następnej pracy." % State.WHOLESALE_RATES[id]
+			if id >= 1 and id <= State.WHOLESALE_MAX: result = "Hurtownia: rabat %d%% od następnej pracy." % State.WHOLESALE_RATES[id]
 		"expansion":
 			changed = state.unlock_expansion()
 			result = "Nowe miasto jest otwarte dla firmy."
@@ -848,12 +848,12 @@ func draw_ranking() -> void:
 func draw_campaign(z: int,rows: Array) -> void:
 	var level: int = state.campaign_level
 	box(Rect2(24,477,432,243),Color("#1c303f"),16)
-	eyebrow(39,502,"LOKALNA PROMOCJA  /  POZIOM %d/3" % level)
+	eyebrow(39,502,"LOKALNA PROMOCJA  /  POZIOM %d/%d" % [level,State.CAMPAIGN_MAX])
 	if state.zone_open(z):
 		txt(39,523,"Twoja firma: %d REP w tej dzielnicy." % state.district_rep(z),13,MUTED)
 	else:
 		txt(39,523,"Odblokuj dzielnicę, by prowadzić kampanię.",13,MUTED)
-	if level < 3:
+	if level < State.CAMPAIGN_MAX:
 		var price: int = State.CAMPAIGN_UPGRADE[level+1]
 		button(Rect2(39,533,402,38),"Kup poziom %d kampanii · %d zł" % [level+1,price],"upgrade_campaign",-1,GOLD,not state.can_upgrade_campaign(),14)
 	if level == 0:
@@ -1808,12 +1808,12 @@ func draw_base_crew() -> void:
 		var kit := "Zestaw do malowania kupisz w sklepie."
 		if not state.crew_ready() and 3 in state.gear: kit = "Pomocnik korzysta z firmowej pilarki."
 		if state.crew_kit == 1: kit = "Pomocnik: zestaw podstawowy"
-		if state.crew_kit == 2: kit = "Pomocnik: zestaw PRO"
+		if state.crew_kit >= 2: kit = "Pomocnik: zestaw PRO · poz. %d/%d" % [state.crew_kit,State.CREW_KIT_MAX]
 		if 7 in state.gear: kit = "Pomocnik: narzędzia fachowe"
 		txt(43,336,kit,16,MUTED)
 		button(Rect2(43,366,177 if state.branch and state.away() else 394,44),"Kup sprzęt","tools",-1,MINT)
 		if state.branch and state.away():
-			button(Rect2(228,366,209,44),"Zatrudnij (%d/3)" % state.staffed(),"hire",-1,MINT,state.staffed() >= 3 or not state.can_spend(State.HIRE_COST),15)
+			button(Rect2(228,366,209,44),"Zatrudnij (%d/%d)" % [state.staffed(),State.STAFF_MAX],"hire",-1,MINT,state.staffed() >= State.STAFF_MAX or not state.can_spend(State.HIRE_COST),15)
 	else:
 		txt(43,336,"Zatrudnij pomocnika. Wymaga 5 reputacji.",16,MUTED)
 		button(Rect2(43,366,394,44),"Zatrudnij  /  %d zł" % State.HIRE_COST,"hire",-1,MINT,not state.can_spend(State.HIRE_COST) or state.reputation < State.HIRE_MIN_REP)
@@ -1833,7 +1833,7 @@ func draw_garage() -> void:
 	var level: int = state.van_level()
 	box(Rect2(24,272,432,259),PANEL,18)
 	eyebrow(43,303,"TRANSPORT  /  " + Cities.name_for(state.city_id).to_upper())
-	strong(43,341,["Brak dostawczaka","Dostawczak · 1/2","Dostawczak PRO · 2/2"][level],25)
+	strong(43,341,"Brak dostawczaka" if level == 0 else ("Dostawczak" if level == 1 else "Dostawczak PRO") + " · %d/%d" % [level,State.VAN_MAX_LEVEL],25)
 	if state.away() and not state.branch:
 		txt(43,375,"Na razie dojeżdżasz autem z głównej bazy.",15,MUTED)
 		txt(43,405,"Dojazd do zlecenia: %d zł." % state.commute_rate(),15,MUTED)
@@ -1843,25 +1843,27 @@ func draw_garage() -> void:
 		txt(43,375,note,15,MUTED)
 		txt(43,405,"Wymagana reputacja: %d." % State.VAN_REP,15,MUTED)
 		button(Rect2(43,448,394,48),"Kup dostawczak · %d zł" % State.VAN_COST,"van",-1,GOLD,not state.van_eligible(),16)
-	elif level == 1:
-		txt(43,375,"Ekipa ma własny transport w tej bazie.",15,MINT)
-		txt(43,405,"PRO: zlecenia oddane ekipie trwają o 15% krócej.",15,MUTED)
-		button(Rect2(43,448,394,48),"Ulepsz do PRO · %d zł" % State.VAN_UPGRADE,"van_upgrade",-1,GOLD,not state.van_upgrade_eligible(),16)
+	elif level < State.VAN_MAX_LEVEL:
+		var now := roundi((1.0-float(State.VAN_CREW_FACTORS[level]))*100.0)
+		var next := roundi((1.0-float(State.VAN_CREW_FACTORS[level+1]))*100.0)
+		txt(43,375,"Ekipa ma własny transport w tej bazie." if level == 1 else "Zlecenia oddane ekipie trwają o %d%% krócej." % now,15,MINT)
+		txt(43,405,"Poziom %d: zlecenia ekipy o %d%% krótsze." % [level+1,next],15,MUTED)
+		button(Rect2(43,448,394,48),("Ulepsz do PRO" if level == 1 else "Ulepsz do poz. %d" % (level+1)) + " · %d zł" % state.van_upgrade_cost(),"van_upgrade",-1,GOLD,not state.van_upgrade_eligible(),16)
 	else:
-		txt(43,375,"Zlecenia oddane ekipie trwają o 15% krócej.",15,MINT)
+		txt(43,375,"Zlecenia oddane ekipie trwają o %d%% krócej." % roundi((1.0-float(State.VAN_CREW_FACTORS[level]))*100.0),15,MINT)
 		txt(43,405,"Dojazd przed otwarciem filii też jest tańszy." if not state.away() else "Bez opłaty za lokalny dowóz.",15,MUTED)
 		button(Rect2(43,448,394,48),"Najwyższy poziom","",-1,PANEL2,true,16)
 
 func draw_suppliers() -> void:
-	for level in [1,2]:
-		var y: float = 272.0 + (level-1)*205.0
-		box(Rect2(24,y,432,189),PANEL,18)
-		eyebrow(43,y+30,"KONTRAKT %d  /  HURTOWNIA" % level)
-		strong(43,y+66,"−%d%% na materiały" % State.WHOLESALE_RATES[level],24)
-		var status := "Aktywny w obu miastach" if state.wholesale == level else ("Zastąpiony wyższym rabatem" if state.wholesale > level else "%d reputacji%s" % [State.WHOLESALE_REP[level]," i pierwszy kontrakt" if level == 2 else ""])
-		txt(43,y+99,status,15,MINT if state.wholesale >= level else MUTED)
-		var label := "Podpisano" if state.wholesale >= level else "Podpisz  /  %d zł jednorazowo" % State.WHOLESALE_FEES[level]
-		button(Rect2(43,y+121,394,45),label,"wholesale",level,GOLD,not state.wholesale_eligible(level),16)
+	for level in range(1,State.WHOLESALE_MAX+1):
+		var y: float = 272.0 + (level-1)*111.0
+		box(Rect2(24,y,432,103),PANEL,16)
+		eyebrow(41,y+25,"KONTRAKT %d/%d  /  HURTOWNIA" % [level,State.WHOLESALE_MAX])
+		strong(41,y+56,"−%d%% na materiały" % State.WHOLESALE_RATES[level],20)
+		var status := "Aktywny w obu miastach" if state.wholesale == level else ("Zastąpiony wyższym rabatem" if state.wholesale > level else "%d reputacji%s" % [State.WHOLESALE_REP[level]," i poprzedni kontrakt" if level >= 2 else ""])
+		txt(41,y+84,status,13,MINT if state.wholesale >= level else MUTED)
+		var label := "Podpisano" if state.wholesale >= level else "Podpisz · %d zł" % State.WHOLESALE_FEES[level]
+		button(Rect2(285,y+30,157,44),label,"wholesale",level,GOLD,not state.wholesale_eligible(level),13)
 
 func draw_expansion() -> void:
 	var target: int = state.expansion_city()
@@ -1891,18 +1893,18 @@ func draw_expansion() -> void:
 func draw_automation() -> void:
 	var level: int = state.auto_level
 	var target: int = mini(level+1,State.AUTO_MAX_LEVEL)
-	var descriptions := ["","Drobne malowanie","Większe malowanie i małe podłogi","Także mieszane remonty i płytki"]
-	strong(43,562,"Automat zleceń · %d/3" % level if level > 0 else "Automat zleceń",24)
+	var descriptions := ["","Drobne malowanie","Większe malowanie i małe podłogi","Także mieszane remonty i płytki","Wszystkie podłogi i więcej płytek","Wszystkie płytki","Także dachy"]
+	strong(43,562,"Automat zleceń · %d/%d" % [level,State.AUTO_MAX_LEVEL] if level > 0 else "Automat zleceń",24)
 	if level > 0:
 		button(Rect2(303,539,134,30),"Włączony" if state.auto_on else "Wyłączony","toggle_auto",-1,MINT if state.auto_on else PANEL2,false,13)
 		txt(43,591,"Przyjmuje oferty, gdy zarządzasz drugim miastem.",14,MUTED)
 	if level < State.AUTO_MAX_LEVEL:
-		var info := "%d/3: %s · %ds" % [target,descriptions[target],State.AUTO_WAIT[target]]
+		var info := "%d/%d: %s · %ds" % [target,State.AUTO_MAX_LEVEL,descriptions[target],State.AUTO_WAIT[target]]
 		if not state.helper: info = "Najpierw zatrudnij pomocnika w tej bazie."
 		txt(43,619,info,14,MINT if state.helper else MUTED)
 		button(Rect2(43,635,394,40),("Kup automat" if level == 0 else "Ulepsz automat") + " · %d zł" % State.AUTO_FEES[target],"buy_auto",-1,GOLD,not state.can_upgrade_auto(),15)
 	else:
-		txt(43,619,"Dachy i budowy wybierasz ręcznie.",14,MUTED)
+		txt(43,619,"Budowy domów wybierasz ręcznie.",14,MUTED)
 
 
 func draw_tools() -> void:
@@ -1913,7 +1915,8 @@ func draw_tools() -> void:
 	button(Rect2(319,206,137,45),"Ekipa","shop_tab",2,MINT if shop_tab == 2 else PANEL2,false,14)
 	match shop_tab:
 		0:
-			tool_row(266,"Wałek · poziom %d/2" % state.tool_level(0),"Poziom 2: malujesz o 45% szybciej.","upgrade",-1,State.UPGRADE_COST,state.upgraded,false,"Ulepsz")
+			var roller: int = state.tool_level(0)
+			tool_row(266,"Wałek · poziom %d/%d" % [roller,State.TOOL_MAX_LEVEL],speed_note(roller),"upgrade",-1,state.tool_upgrade_cost(0),roller >= State.TOOL_MAX_LEVEL,false,"Ulepsz")
 			gear_row(355,3)
 			gear_row(444,2)
 			gear_row(533,1)
@@ -1929,7 +1932,7 @@ func draw_tools() -> void:
 			if state.crew_kit == 0:
 				tool_row(266,"Zestaw pomocnika","Potrzebny do malowania.","equip",-1,State.KIT_COST,false,not state.helper)
 			else:
-				tool_row(266,"Zestaw pomocnika · poz. %d/2" % state.crew_kit,"Poziom 2: pomocnik maluje szybciej.","crew_pro",-1,State.CREW_PRO_COST,state.crew_kit == 2,false,"Ulepsz")
+				tool_row(266,"Zestaw pomocnika · poz. %d/%d" % [state.crew_kit,State.CREW_KIT_MAX],"Kolejny poziom: pomocnik pracuje szybciej.","crew_pro",-1,state.crew_upgrade_cost(),state.crew_kit >= State.CREW_KIT_MAX,false,"Ulepsz")
 			txt(39,383,"Do podłóg może używać firmowej pilarki.",15,MUTED)
 			gear_row(444,7)
 	button(Rect2(24,727,432,48),"Wróć na mapę","city",-1,PANEL2)
@@ -1941,9 +1944,15 @@ func gear_row(y: float,id: int) -> void:
 			if level == 0:
 				tool_row(y,g.name,g.desc,"gear",id,g.cost,false,id == 7 and not state.crew_ready())
 			else:
-				var reason := "Poziom %d/2  ·  %s" % [level,"Praca szybsza" if level == 2 else "Ulepsz, by pracować szybciej"]
-				tool_row(y,g.name,reason,"gear_pro",id,state.tool_upgrade_cost(id),level == 2,false,"Ulepsz")
+				var reason := "Poziom %d/%d  ·  %s" % [level,State.TOOL_MAX_LEVEL,speed_note(level)]
+				tool_row(y,g.name,reason,"gear_pro",id,state.tool_upgrade_cost(id),level >= State.TOOL_MAX_LEVEL,false,"Ulepsz")
 			return
+
+func speed_note(level: int) -> String:
+	var now := roundi((float(State.TOOL_SPEEDS[level])-1.0)*100.0)
+	if level >= State.TOOL_MAX_LEVEL: return "Praca szybsza o %d%%" % now
+	var next := roundi((float(State.TOOL_SPEEDS[level+1])-1.0)*100.0)
+	return "Następny poziom: szybciej o %d%%" % next
 
 func tool_row(y: float, name: String, reason: String, action: String, id: int, cost: int, own: bool, locked := false, verb := "") -> void:
 	box(Rect2(24,y,432,80),PANEL,14)

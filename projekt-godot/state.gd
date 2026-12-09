@@ -26,20 +26,28 @@ const ZONE_REP := [0,7,16,19,23,29]
 const ZONE_JOBS := [0,4,9,12,16,21]
 const TRADES := ["Malowanie","Podłogi","Płytki","Dachy","Budowa domów"]
 const WINDOW := 64.0
+# v0.19: wszystkie prace trwają 2x dłużej (ręczne, pomocnik i wysłana ekipa).
+const WORK_TIME_SCALE := 2.0
 const SAVE_VERSION := 12
-const CAMPAIGN_UPGRADE := [0,900,1750,2950]
-const CAMPAIGN_FEE := [0,220,440,680]
-const CAMPAIGN_ODDS := [0,58,70,82]
-const CAMPAIGN_IMPACT := [0,3,7,13]
+const CAMPAIGN_UPGRADE := [0,900,1750,2950,4400,6200,8500]
+const CAMPAIGN_FEE := [0,220,440,680,900,1150,1400]
+const CAMPAIGN_ODDS := [0,58,70,82,86,90,94]
+const CAMPAIGN_IMPACT := [0,3,7,13,18,24,30]
+const CAMPAIGN_MAX := 6
 const AUTO_COST := 1500
-const AUTO_FEES := [0,AUTO_COST,2300,3600]
-const AUTO_WAIT := [0,30,15,5]
-const AUTO_MAX_LEVEL := 3
+const AUTO_FEES := [0,AUTO_COST,2300,3600,5200,7400,9800]
+const AUTO_WAIT := [0,30,15,5,5,4,3]
+const AUTO_MAX_LEVEL := 6
 const RIVAL_NAMES := ["Solidny Fach","Remont Patrol","Metr i Młotek","Brygada Nova","Majster Projekt","Pion i Poziom","Kąt Prosty","Dom na Tip-Top"]
 const REFERRAL_WINDOW := 180.0
 const REFERRAL_RADIUS := 215.0
 const VAN_COST := 1800
 const VAN_UPGRADE := 2450
+# v0.19: dwa razy więcej poziomów ulepszeń.
+const VAN_MAX_LEVEL := 4
+const VAN_UPGRADES := [0,0,VAN_UPGRADE,3900,5900]
+const VAN_CREW_FACTORS := [1.0,1.0,0.85,0.75,0.65]
+const VAN_COMMUTE := [1.0,1.0,0.65,0.50,0.35]
 const LOCAL_TRAVEL := 55
 const VAN_CREW_FACTOR := 0.85
 const VAN_REP := 5
@@ -49,9 +57,10 @@ const EXPANSION_JOBS := 5
 const BRANCH_COST := 1900
 const BRANCH_JOBS := 3
 const COMMUTE := 110
-const WHOLESALE_FEES := [0,450,1050]
-const WHOLESALE_REP := [0,4,12]
-const WHOLESALE_RATES := [0,12,22]
+const WHOLESALE_FEES := [0,450,1050,2100,3800]
+const WHOLESALE_REP := [0,4,12,20,28]
+const WHOLESALE_RATES := [0,12,22,28,33]
+const WHOLESALE_MAX := 4
 const TUTORIAL_LOTS := [3,4,9,7]
 const TRADE_TOOLS := [[],[3],[2],[1,4],[5,6]]
 const PAINT_ROOMS := [
@@ -64,6 +73,11 @@ const HIRE_COST = 900
 const UPGRADE_COST = 790
 const KIT_COST = 680
 const CREW_PRO_COST = 950
+const CREW_KIT_MAX := 4
+const CREW_KIT_COSTS := [0,0,CREW_PRO_COST,1700,2700]
+const STAFF_MAX := 6
+const TOOL_MAX_LEVEL := 4
+const TOOL_SPEEDS := [1.0,1.0,1.45,1.75,2.10]
 var city_id := 0
 var home_city := 0
 var van := false
@@ -85,6 +99,8 @@ var company_name := DEFAULT_COMPANY
 var layout: Script = Layout
 var gear: Array[int] = []
 var pro_tools: Array[int] = []
+# Poziomy 3-4 narzędzi: str(id) -> poziom (id 0 = wałek).
+var tool_tiers: Dictionary = {}
 var unlocked: Array[int] = [0]
 var legacy_active := false
 var original_details: Dictionary = {}
@@ -162,17 +178,21 @@ func buy_van() -> bool:
 	return true
 
 func van_upgrade_eligible() -> bool:
-	return (not away() or branch) and van_level() == 1 and can_spend(VAN_UPGRADE)
+	return (not away() or branch) and van_level() >= 1 and van_level() < VAN_MAX_LEVEL and can_spend(van_upgrade_cost())
 
 func upgrade_van() -> bool:
 	if not van_upgrade_eligible(): return false
-	cash -= VAN_UPGRADE
-	if away(): branch_van_level = 2
-	else: home_van_level = 2
+	var next := van_level()+1
+	cash -= van_upgrade_cost()
+	if away(): branch_van_level = next
+	else: home_van_level = next
 	return true
 
+func van_upgrade_cost() -> int:
+	return int(VAN_UPGRADES[mini(van_level()+1,VAN_MAX_LEVEL)])
+
 func wholesale_eligible(level: int) -> bool:
-	return level in [1,2] and level == wholesale+1 and reputation >= WHOLESALE_REP[level] and can_spend(WHOLESALE_FEES[level])
+	return level >= 1 and level <= WHOLESALE_MAX and level == wholesale+1 and reputation >= WHOLESALE_REP[level] and can_spend(WHOLESALE_FEES[level])
 
 func buy_wholesale(level: int) -> bool:
 	if not wholesale_eligible(level): return false
@@ -242,7 +262,7 @@ func restore_board(value: Variant, wave: int) -> void:
 
 func equipment_record() -> Dictionary:
 	return {"gear":gear.duplicate(),"pro_tools":pro_tools.duplicate(),"staff":maxi(staff,int(helper)),
-		"kit":crew_kit,"upgraded":upgraded,"ladder":ladder,"renovation":renovation,
+		"kit":crew_kit,"tool_tiers":tool_tiers.duplicate(),"upgraded":upgraded,"ladder":ladder,"renovation":renovation,
 		"auto_level":auto_level,"auto_bought":auto_level > 0,"auto_on":auto_on,"auto_last_finish":auto_last_finish}
 
 func restore_equipment(e: Dictionary) -> void:
@@ -250,9 +270,10 @@ func restore_equipment(e: Dictionary) -> void:
 	for item in e.get("gear",[]): gear.append(int(item))
 	pro_tools.clear()
 	for item in e.get("pro_tools",[]): pro_tools.append(int(item))
-	staff = clampi(int(e.get("staff",0)),0,3)
+	staff = clampi(int(e.get("staff",0)),0,STAFF_MAX)
 	helper = staff > 0
-	crew_kit = clampi(int(e.get("kit",0)),0,2)
+	crew_kit = clampi(int(e.get("kit",0)),0,CREW_KIT_MAX)
+	restore_tool_tiers(e.get("tool_tiers",{}))
 	upgraded = bool(e.get("upgraded",false))
 	ladder = bool(e.get("ladder",false))
 	renovation = bool(e.get("renovation",false))
@@ -338,9 +359,9 @@ func send_crew() -> bool:
 	var seconds := 0.0
 	for i in range(progress.size()):
 		var task: Array = original_details.tasks[i]
-		seconds += (1.0-progress[i])*float(task[2]) / (.8*tool_speed(task_tool(i)))
-	if van_level() == 2: seconds *= VAN_CREW_FACTOR
-	crew_until = market_time + maxf(4.0,seconds/(1.0+.35*(staffed()-1)))
+		seconds += (1.0-progress[i])*float(task[2])*WORK_TIME_SCALE / (.8*tool_speed(task_tool(i)))
+	seconds *= float(VAN_CREW_FACTORS[van_level()])
+	crew_until = market_time + maxf(4.0*WORK_TIME_SCALE,seconds/(1.0+.35*(staffed()-1)))
 	branch_events.append("%s: ekipa zaczęła zlecenie" % Cities.name_for(city_id))
 	return true
 
@@ -362,6 +383,9 @@ func auto_offer_allowed(id: int, quote: Dictionary) -> bool:
 		1: return trade == 0 and steps <= 2
 		2: return (trade == 0 and steps <= 4) or (trade == 1 and quote.rooms.size() == 1)
 		3: return trade == 0 or (trade == 1 and steps <= 5) or (trade == 2 and quote.rooms.size() == 1)
+		4: return trade <= 1 or (trade == 2 and steps <= 5)
+		5: return trade <= 2
+		6: return trade <= 3
 	return false
 
 func try_auto() -> bool:
@@ -484,7 +508,7 @@ func ranking(z := -1) -> Array:
 	return result
 
 func can_upgrade_campaign() -> bool:
-	return campaign_level < 3 and reputation >= 6 and can_spend(CAMPAIGN_UPGRADE[campaign_level+1])
+	return campaign_level < CAMPAIGN_MAX and reputation >= 6 and can_spend(CAMPAIGN_UPGRADE[campaign_level+1])
 
 func upgrade_campaign() -> bool:
 	if not can_upgrade_campaign(): return false
@@ -589,21 +613,39 @@ func trade_hint(t: int) -> String:
 	return ["Podstawowy wałek", "Pilarka + wyrzynarka", "Przecinarka do płytek", "Podest + zestaw dekarski", "Betoniarka + laser · 22 rep"][t]
 
 func tool_level(id: int) -> int:
-	if id == 0: return 2 if upgraded else 1
-	if id not in gear: return 0
-	return 2 if id in pro_tools else 1
+	var base := 0
+	if id == 0: base = 2 if upgraded else 1
+	elif id not in gear: return 0
+	else: base = 2 if id in pro_tools else 1
+	if base < 2: return base
+	return clampi(int(tool_tiers.get(str(id),2)),2,TOOL_MAX_LEVEL)
+
+func restore_tool_tiers(value: Variant) -> void:
+	tool_tiers.clear()
+	if not value is Dictionary: return
+	for key in value:
+		var level := clampi(int(value[key]),2,TOOL_MAX_LEVEL)
+		if level > 2: tool_tiers[str(key)] = level
 
 func tool_upgrade_cost(id: int) -> int:
-	for tool in GEAR:
-		if int(tool.id) == id: return roundi(float(tool.cost)*.70/10)*10
-	return 0
+	var base := UPGRADE_COST
+	if id != 0:
+		base = 0
+		for tool in GEAR:
+			if int(tool.id) == id: base = roundi(float(tool.cost)*.70/10)*10
+	match tool_level(id):
+		2: return roundi(float(base)*1.8/10)*10
+		3: return roundi(float(base)*3.0/10)*10
+	return base
 
 func upgrade_tool(id: int) -> bool:
-	if id == 0: return upgrade()
+	var level := tool_level(id)
+	if id == 0 and level == 1: return upgrade()
 	var cost := tool_upgrade_cost(id)
-	if tool_level(id) != 1 or cost <= 0 or not can_spend(cost): return false
+	if level < 1 or level >= TOOL_MAX_LEVEL or cost <= 0 or not can_spend(cost): return false
 	cash -= cost
-	pro_tools.append(id)
+	if level == 1: pro_tools.append(id)
+	else: tool_tiers[str(id)] = level+1
 	return true
 
 func job_task_tool(id: int, task: Array, i: int, legacy := false) -> int:
@@ -645,7 +687,7 @@ func shared_tool_busy(player: int, crew: int) -> bool:
 	return player != crew and available(player) and available(crew) and task_tool(player) > 0 and task_tool(player) == task_tool(crew) and 7 not in gear
 
 func tool_speed(id: int) -> float:
-	return 1.45 if tool_level(id) == 2 else 1.0
+	return float(TOOL_SPEEDS[tool_level(id)])
 
 func old_details(id: int, from_v04 := false) -> Dictionary:
 	if id < LOT_START: return JOBS[id]
@@ -1069,7 +1111,7 @@ func left(id: int) -> int:
 	return maxi(0,ceili(float(market.get(id,0)) - fposmod(market_time,WINDOW)))
 
 func remote_travel() -> int:
-	return roundi(COMMUTE*.65) if home_van_level == 2 else COMMUTE
+	return roundi(COMMUTE*float(VAN_COMMUTE[home_van_level])) if home_van_level >= 2 else COMMUTE
 
 func commute_rate() -> int:
 	if not away(): return 0
@@ -1195,14 +1237,15 @@ func open_job(id: int, quote: Dictionary = {}) -> void:
 	for _t in original_details.tasks: progress.append(0.0)
 
 func hire() -> bool:
-	if staffed() >= (3 if branch and away() else 1) or not can_spend(HIRE_COST) or reputation < HIRE_MIN_REP: return false
+	if staffed() >= (STAFF_MAX if branch and away() else 1) or not can_spend(HIRE_COST) or reputation < HIRE_MIN_REP: return false
 	cash -= HIRE_COST
 	staff = staffed()+1
 	helper = true
 	return true
 
 func upgrade() -> bool:
-	if upgraded or not can_spend(UPGRADE_COST): return false
+	if upgraded: return upgrade_tool(0)
+	if not can_spend(UPGRADE_COST): return false
 	cash -= UPGRADE_COST
 	upgraded = true
 	return true
@@ -1214,10 +1257,13 @@ func equip_crew() -> bool:
 	return true
 
 func upgrade_crew() -> bool:
-	if crew_kit != 1 or not can_spend(CREW_PRO_COST): return false
-	cash -= CREW_PRO_COST
-	crew_kit = 2
+	if crew_kit < 1 or crew_kit >= CREW_KIT_MAX or not can_spend(crew_upgrade_cost()): return false
+	cash -= crew_upgrade_cost()
+	crew_kit += 1
 	return true
+
+func crew_upgrade_cost() -> int:
+	return int(CREW_KIT_COSTS[mini(crew_kit+1,CREW_KIT_MAX)])
 
 func crew_ready() -> bool:
 	return helper and crew_kit > 0
@@ -1242,14 +1288,14 @@ func step(dt: float, player: int, crew: int) -> void:
 	if p:
 		var rate := tool_speed(task_tool(player))
 		if h and player == crew:
-			rate *= 1.55 if crew_kit < 2 and tool_level(7) < 2 else 1.70
-		progress[player] = minf(1.0, progress[player] + dt * rate / float(original_details.tasks[player][2]))
+			rate *= [1.55,1.55,1.70,1.85,2.00][clampi(maxi(crew_kit,tool_level(7)),0,4)]
+		progress[player] = minf(1.0, progress[player] + dt * rate / (float(original_details.tasks[player][2])*WORK_TIME_SCALE))
 	if h and (not p or crew != player):
 		var tool := task_tool(crew)
 		var rate := .8*tool_speed(tool)
-		if tool <= 0 and crew_kit == 2: rate = 1.15
-		elif tool > 0 and tool_level(7) == 2: rate *= 1.25
-		progress[crew] = minf(1.0, progress[crew] + dt * rate / float(original_details.tasks[crew][2]))
+		if tool <= 0 and crew_kit >= 2: rate = [0.8,0.8,1.15,1.35,1.55][crew_kit]
+		elif tool > 0 and tool_level(7) >= 2: rate *= [1.0,1.0,1.25,1.40,1.55][tool_level(7)]
+		progress[crew] = minf(1.0, progress[crew] + dt * rate / (float(original_details.tasks[crew][2])*WORK_TIME_SCALE))
 
 func ready_to_invoice() -> bool:
 	if not active: return false
@@ -1333,11 +1379,11 @@ func restore(d: Dictionary) -> void:
 	var stored_city := int(d.get("city_id",0)) if version >= 5 else 0
 	if not use_city(stored_city): use_city(0)
 	legacy_districts = version < 11
-	campaign_level = clampi(int(d.get("campaign_level",0)),0,3)
+	campaign_level = clampi(int(d.get("campaign_level",0)),0,CAMPAIGN_MAX)
 	van = version >= 8 and bool(d.get("van",false))
-	home_van_level = clampi(int(d.get("home_van_level",int(van))),0,2)
-	branch_van_level = clampi(int(d.get("branch_van_level",0)),0,2)
-	wholesale = clampi(int(d.get("wholesale",0)),0,2) if version >= 8 else 0
+	home_van_level = clampi(int(d.get("home_van_level",int(van))),0,VAN_MAX_LEVEL)
+	branch_van_level = clampi(int(d.get("branch_van_level",0)),0,VAN_MAX_LEVEL)
+	wholesale = clampi(int(d.get("wholesale",0)),0,WHOLESALE_MAX) if version >= 8 else 0
 	expanded = van and bool(d.get("expanded",false))
 	branch = expanded and bool(d.get("branch",false))
 	away_jobs = maxi(0,int(d.get("away_jobs",0))) if expanded else 0
@@ -1400,7 +1446,7 @@ func restore(d: Dictionary) -> void:
 	reputation = maxi(0,int(d.get("reputation",0)))
 	helper = bool(d.get("helper",false))
 	upgraded = bool(d.get("upgraded",false))
-	crew_kit = clampi(int(d.get("crew_kit",1 if version == 1 and helper else 0)),0,2)
+	crew_kit = clampi(int(d.get("crew_kit",1 if version == 1 and helper else 0)),0,CREW_KIT_MAX)
 	parallel_time = maxf(0.0,float(d.get("parallel_time",0)))
 	if version >= 9: restore_referral(city_records.get(str(city_id),{}))
 	else: restore_referral({})
