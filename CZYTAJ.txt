@@ -1,3 +1,23 @@
+Od Wałka do Ekipy 0.20 | Szczecin, hurtownie, finanse firmy
+NOWE MIASTO: Szczecin (prawdziwa mapa BDOT10k, 4,3 × 3,5 km).
+  10 dzielnic z reputacją i rankingiem, 97 adresów, 8 działek pod budowę.
+  Stawki +30%, materiały +15%, więcej ofert naraz. Drugi rynek: Koszalin.
+HURTOWNIE są lokalne: Białogard 1, Koszalin 2, Szczecin 2 (różne ceny i rabaty).
+  Lepszy kontrakt (poziomy 2-4) wymaga reputacji i większej firmy:
+  1 / 3 / 5 osób w ekipach. Zmiana hurtowni zaczyna kontrakt od poziomu 1.
+FINANSE (Baza -> Finanse): tydzień = 8 rotacji ofert (ok. 8,5 min).
+  Co tydzień: pensje (220 zł + 45 zł za poziom), leasing aut, czynsz baz, rata kredytu.
+  Wykres zysku z 8 tygodni. Kredyty 3000 / 8000 / 20000 zł (koszt 18%).
+  Brak pieniędzy na koszty = automatyczny debet (koszt 30%).
+PRACOWNICY mają imię, szybkość i jakość. Szkolenie podnosi poziom (do 5).
+OPINIE: każde zlecenie dostaje 1-5 gwiazdek. Średnia zmienia stawki od -10% do +10%.
+  5 gwiazdek daje +1 reputacji.
+ZDARZENIA co tydzień: mróz, deszcz, boom, drożyzna, promocja, ulga, reklamacja.
+DŹWIĘKI i animacja monet przy wypłacie.
+Zapisy z 0.19 działają (dawny wspólny kontrakt hurtowni zostaje w obu miastach).
+Nie sprawdzone na fizycznym Androidzie.
+
+--- 0.19 ---
 Od Wałka do Ekipy 0.19 | Dłuższe prace, więcej ulepszeń, nowy wygląd
 Wszystkie prace trwają 2x dłużej (Ty, pomocnik i wysłana ekipa).
 Dwa razy więcej poziomów ulepszeń:

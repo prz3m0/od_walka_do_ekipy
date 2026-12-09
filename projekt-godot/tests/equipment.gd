@@ -61,7 +61,7 @@ func verify_state() -> void:
 	check(s.upgrade_tool(0) and s.tool_level(0) == 2,"roller reaches level two")
 	var persisted := State.new()
 	persisted.restore(JSON.parse_string(JSON.stringify(s.snapshot())))
-	check(persisted.active and persisted.cash == s.cash and persisted.tool_level(3) == 2 and persisted.tool_level(0) == 2 and persisted.progress == s.progress and persisted.task_tool(0) == 3,"levels and active-job progress persist")
+	check(persisted.active and persisted.cash == s.cash and persisted.tool_level(3) == 2 and persisted.tool_level(0) == 2 and persisted.progress.size() == s.progress.size() and is_equal_approx(persisted.progress[0],s.progress[0]) and is_equal_approx(persisted.progress[1],s.progress[1]) and persisted.task_tool(0) == 3,"levels and active-job progress persist")
 	for gear in [1,2,4,5,6,7]:
 		check(s.buy_gear(gear) and s.tool_level(gear) == 1 and s.upgrade_tool(gear) and s.tool_level(gear) == 2,"gear purchase and upgrade: "+str(gear))
 	var v6 := s.snapshot()

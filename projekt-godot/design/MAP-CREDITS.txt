@@ -1,4 +1,4 @@
-BIAŁOGARD I KOSZALIN • ŹRÓDŁA MAP
+BIAŁOGARD, KOSZALIN I SZCZECIN • ŹRÓDŁA MAP
 
 Podkłady: Główny Urząd Geodezji i Kartografii, Baza Danych Obiektów
 Topograficznych BDOT10k, Geoportal Krajowy.
@@ -52,3 +52,20 @@ Od wersji 0.16 oprawę istniejących plansz można bezpiecznie odtworzyć:
 Pierwsze dwa polecenia nie zapisują układu dzielnic ani działek. Trzecie
 odtwarza tylko bloki CITY_TRAFFIC i SERVICE_ROUTES bazujące na zachowanej
 sieci BDOT10k. Ruch pojazdów w grze nie jest danymi do nawigacji.
+
+SZCZECIN (od wersji 0.20)
+Paczka GPKG, miasto Szczecin (TERYT 3262). Daty plików w paczce: 03.10.2026.
+Pobrano 09.12.2026.
+https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/32/3262_GPKG.zip
+Ramka EPSG:2180: 202217, 625822, 206537, 629302 (4,32 × 3,48 km, 3 m na piksel).
+Obejmuje Stare Miasto, Centrum, Śródmieście, Turzyn, Pogodno, Łękno,
+Niebuszewo, Nowe Miasto i zachodni brzeg Łasztowni.
+Dzielnice w grze to uproszczone obszary (podział Woronoja wokół środków
+osiedli) i nie pokrywają się z granicami administracyjnymi.
+Regenerowanie:
+  python design/bialogard_map.py --city szczecin --import-sources KATALOG --only-data
+  python design/szczecin_map.py
+  python design/bialogard_map.py --city szczecin --art-only
+  python design/modern_palette.py art/city_szczecin.svg art/city_szczecin.svg
+  python design/city_routes.py szczecin
+
