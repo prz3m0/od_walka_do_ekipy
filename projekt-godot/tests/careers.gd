@@ -29,7 +29,7 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(g.screen == "profile" and not g.has_career,"first launch has no implicit career")
-	check(Cities.HISTORICAL.size() == 49 and Cities.PLAYABLE.size() == 2,"49 capitals plus Białogard catalog")
+	check(Cities.HISTORICAL.size() == 49 and Cities.PLAYABLE.size() == 3,"49 capitals plus Białogard catalog")
 	await click(g,Vector2(380,435))
 	check(g.screen == "company_input" and g.selected_city == 1,"touch chooses Koszalin")
 	await click(g,Vector2(125,277))

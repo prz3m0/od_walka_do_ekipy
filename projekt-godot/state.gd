@@ -21,9 +21,10 @@ const GEAR := [
 	{"id":6,"name":"Niwelator laserowy","desc":"Pomiary i budowa domów.","cost":1750},
 	{"id":7,"name":"Zestaw fachowy dla ekipy","desc":"Własne narzędzia do nowych fachów.","cost":1750}
 ]
-const ZONE_FEES := [0,1000,2500,2700,3400,4300]
-const ZONE_REP := [0,7,16,19,23,29]
-const ZONE_JOBS := [0,4,9,12,16,21]
+# Szczecin ma 10 dzielnic, więc progi sięgają dalej.
+const ZONE_FEES := [0,1000,2500,2700,3400,4300,5200,6200,7400,8800]
+const ZONE_REP := [0,7,16,19,23,29,34,40,46,52]
+const ZONE_JOBS := [0,4,9,12,16,21,26,32,38,45]
 const TRADES := ["Malowanie","Podłogi","Płytki","Dachy","Budowa domów"]
 const WINDOW := 64.0
 # v0.19: wszystkie prace trwają 2x dłużej (ręczne, pomocnik i wysłana ekipa).
@@ -159,7 +160,10 @@ func away() -> bool:
 	return city_id != home_city
 
 func expansion_city() -> int:
-	return 1-home_city
+	return Cities.expansion_for(home_city)
+
+func other_city() -> int:
+	return home_city if away() else expansion_city()
 
 func van_level() -> int:
 	if away() and branch: return branch_van_level
@@ -693,7 +697,7 @@ func old_details(id: int, from_v04 := false) -> Dictionary:
 	if id < LOT_START: return JOBS[id]
 	var l: Dictionary = layout.LOTS[lot_id(id)]
 	var z := int(l.zone)
-	var k := int(LEGACY_KINDS[lot_id(id)]) if from_v04 else int(l.kind)
+	var k := int(LEGACY_KINDS[lot_id(id)]) if from_v04 and lot_id(id) < LEGACY_KINDS.size() else int(l.kind)
 	var tasks: Array = [["Zabezpiecz podłogę",0,2.2],["Pomaluj pokój",0,5.1]]
 	var title := ["Malowanie pokoju", "Odświeżenie domu", "Remont kamienicy", "Odnowienie lokalu"][k] as String
 	if k > 0 or z > 0:
@@ -869,6 +873,10 @@ func details(id: int) -> Dictionary:
 				d["room_scopes"] = ["Układanie płytek"]
 				d["room_trades"] = [2]
 				d["tasks"] = [["Wyrównaj podłoże",0,7.0,2],["Dotnij i ułóż płytki",0,13.0,2],["Zafuguj narożniki",0,9.0,2]]
+	var big := Cities.pay_scale(city_id)
+	if big != 1.0:
+		d["pay"] = roundi(float(d.pay)*big/10.0)*10
+		d["cost"] = roundi(float(d.cost)*(1.0+(big-1.0)*.5)/10.0)*10
 	if away(): d["pay"] += maxi(80,roundi(int(d.pay)*0.12/10)*10)
 	detail_cache[id] = d
 	return d
@@ -1027,7 +1035,7 @@ func refresh_market() -> void:
 	market.clear()
 	detail_cache.clear()
 	var rng := wave_rng(wave,0)
-	var slots := rng.randi_range(2,3)
+	var slots := rng.randi_range(2,3) + int(Cities.PLAYABLE[city_id].get("extra_offers",0))
 	var selected: Array[int] = []
 	var tutorial := jobs_done == 0 and wave == 0 and 0 not in completed and job != 0
 	if tutorial:
@@ -1390,7 +1398,8 @@ func restore(d: Dictionary) -> void:
 	var stored_records: Variant = d.get("city_records",{}) if version >= 8 else {}
 	city_records.clear()
 	if stored_records is Dictionary:
-		for key in ["0","1"]:
+		for id in range(Cities.PLAYABLE.size()):
+			var key := str(id)
 			var entry: Variant = stored_records.get(key,{})
 			if entry is Dictionary: city_records[key] = entry.duplicate(true)
 	if expanded and int(d.get("current_city",home_city)) == expansion_city():

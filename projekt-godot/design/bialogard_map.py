@@ -333,7 +333,8 @@ def build(source, art_only=False):
         def marker(key):
             return tuple(map(float,re.search(rf"const {key} := Vector2\(([^,]+), ([^)]+)\)",layout).groups()))
         base,shop=marker("BASE_PT"),marker("SHOP_PT")
-        for i in PLOT_IDXS:
+        plots=json.loads(re.search(r"^const BUILD_PLOTS = (.*)$",layout,re.M)[1])
+        for i in plots:
             x,y=chosen[i]["x"],chosen[i]["y"]
             rect(x-9,y-8,18,16,"#ac9865",2)
             stroke([(x-8,y-7),(x+8,y-7),(x+8,y+7),(x-8,y+7),(x-8,y-7)],"#e4c889",.9,1,"2 2")
@@ -405,7 +406,7 @@ def build(source, art_only=False):
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--city", choices=("bialogard","koszalin"), default="bialogard")
+    parser.add_argument("--city", choices=("bialogard","koszalin","szczecin"), default="bialogard")
     parser.add_argument("--import-sources", type=Path, metavar="GPKG_DIR")
     parser.add_argument("--art-only", action="store_true", help="repaint every building while preserving the existing layout and saves")
     parser.add_argument("--only-data", action="store_true", help="prepare the vector extract but do not render")

@@ -1277,7 +1277,7 @@ func draw_map_credits() -> void:
 	txt(44,291,"Główny Urząd Geodezji i Kartografii",17,MUTED)
 	txt(44,320,"TERYT: " + String(info.teryt),16,MUTED)
 	txt(44,348,"Data eksportu warstw GPKG: " + String(info.export),16,MUTED)
-	txt(44,376,"Dane pobrano: 30.11.2026",16,MUTED)
+	txt(44,376,"Dane pobrano: " + String(info.get("downloaded","30.11.2026")),16,MUTED)
 	txt(44,410,"Fragment mapy przycięto i wystylizowano.",16,MUTED)
 	txt(44,450,"Strefy i zlecenia nie są urzędowymi danymi.",15,MUTED)
 	button(Rect2(24,515,432,49),"Wróć na mapę","city",-1,MINT)
@@ -1393,7 +1393,7 @@ func draw_map_hud(w: float,h: float, count: int) -> void:
 	button(Rect2(w-64,204,48,48),"−","zoom",-1,PANEL2,false,24)
 	button(Rect2(18,96,92,42),"Ranking","rank",-1,PANEL2,false,14)
 	if state.branch:
-		var other: int = 1-state.city_id
+		var other: int = state.other_city()
 		var remote_seconds: int = state.branch_crew_seconds(other)
 		var other_label := Cities.name_for(other)
 		var r := Rect2(18,145,111,40)
@@ -1817,7 +1817,7 @@ func draw_base() -> void:
 	eyebrow(24,156,"FIRMA  /  " + Cities.name_for(state.city_id).to_upper())
 	strong(24,193,"Baza firmy",30)
 	if state.expanded:
-		var other: int = 1-state.city_id
+		var other: int = state.other_city()
 		button(Rect2(272,156,184,45),"Przełącz: " + Cities.name_for(other),"base_visit",other,MINT,not state.can_visit(other),14)
 	for i in range(5):
 		button(Rect2(24+87*i,211,84,42),["Ekipa","Garaż","Hurtownie","Ekspansja","Dzielnice"][i],"base_tab",i,MINT if i == base_tab else PANEL2,false,13)
@@ -1850,12 +1850,20 @@ func draw_base_crew() -> void:
 	button(Rect2(43,499,394,44),"Dzielnice · %d/%d otwartych" % [state.unlocked.size(),state.zone_count()],"base_tab",4,MINT,false,16)
 
 func draw_districts() -> void:
-	for z in range(state.zone_count()):
-		var top := 269.0 + z*71.0
-		box(Rect2(24,top,432,64),PANEL,15)
-		strong(42,top+24,state.zone_name(z),17)
-		txt(42,top+47,"Twoja reputacja: %d REP" % state.district_rep(z) if state.zone_open(z) else state.zone_requirement(z),13,MINT if state.zone_open(z) else MUTED)
-		button(Rect2(319,top+13,118,36),"Na mapie","district",z,PANEL2,false,13)
+	var count: int = state.zone_count()
+	var compact := count > 6
+	for z in range(count):
+		var top := 269.0 + z*(44.0 if compact else 71.0)
+		box(Rect2(24,top,432,40 if compact else 64),PANEL,10 if compact else 15)
+		var status: String = "%d REP" % state.district_rep(z) if state.zone_open(z) else state.zone_requirement(z)
+		if compact:
+			strong(38,top+18,state.zone_name(z),14)
+			txt(38,top+34,status,11,MINT if state.zone_open(z) else MUTED)
+			button(Rect2(345,top+5,100,30),"Na mapie","district",z,PANEL2,false,12)
+		else:
+			strong(42,top+24,state.zone_name(z),17)
+			txt(42,top+47,"Twoja reputacja: " + status if state.zone_open(z) else status,13,MINT if state.zone_open(z) else MUTED)
+			button(Rect2(319,top+13,118,36),"Na mapie","district",z,PANEL2,false,13)
 
 func draw_garage() -> void:
 	var level: int = state.van_level()

@@ -146,5 +146,7 @@ def run(city,file):
     print(city,len(traffic),'traffic routes;',len(drive),'lot approaches; max building-to-road gap:',round(max_gap,1))
 
 if __name__=='__main__':
-    run('bialogard','city_layout.gd')
-    run('koszalin','city_koszalin.gd')
+    import sys
+    files={'bialogard':'city_layout.gd','koszalin':'city_koszalin.gd','szczecin':'city_szczecin.gd'}
+    for city in (sys.argv[1:] or ['bialogard','koszalin']):
+        run(city,files[city])
