@@ -36,7 +36,8 @@ func run() -> void:
 				for z in range(s.zone_count()):
 					if s.district_leader(z) >= 0: first_dominance = wave
 		print("city %d: rival reaches 100 at wave %d, campaigns vs player %d, vs rival %d" % [city,first_dominance,vs_player,vs_rival])
-		ck(first_dominance > 40 and first_dominance < 300,"a rival can reach 100 first, but not instantly")
+		if city == 2: ck(first_dominance == 1 and s.aggressor_id() == 0,"Szczecin: aggressive rival already holds districts")
+		else: ck(first_dominance > 40 and first_dominance < 300,"a rival can reach 100 first, but not instantly")
 		ck(vs_player + vs_rival >= 10,"rivals run campaigns")
 		ck(vs_rival > 0,"rivals fight each other")
 		ck(s.branch_events.size() > 0,"player gets news")

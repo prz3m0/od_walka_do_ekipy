@@ -60,6 +60,6 @@ func run() -> void:
 	ck(not sz.zone_eligible(1),"level 1 company cannot open a Szczecin district")
 	sz.pro_tools.append(0)
 	sz.upgraded = true
-	ck(sz.company_level() >= 2 and sz.zone_eligible(1),"level 2 tools open it")
+	ck(sz.crew_tier() >= 2 and sz.zone_eligible(1),"level 2 tools open it")
 	print("SZCZECIN ", "PASS" if failed == 0 else "FAIL")
 	quit(1 if failed else 0)

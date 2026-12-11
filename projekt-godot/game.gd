@@ -609,9 +609,14 @@ func dispatch(action: String, id := -1) -> void:
 				focus = state.job
 				screen = "play"
 		"base":
-			base_tab = 0
+			base_tab = 6
 			screen = "base"
-		"base_tab": base_tab = clampi(id,0,5)
+		"base_tab": base_tab = clampi(id,0,6)
+		"level_up":
+			if state.level_up():
+				save_game()
+				coin_burst(500)
+				say("Awans! Firma ma poziom %d: %s." % [state.firm_level,State.LV_NAMES[state.firm_level]])
 		"van", "van_upgrade", "wholesale", "expansion", "branch", "visit":
 			business_action(action,id)
 		"tools": screen = "tools"
@@ -910,7 +915,7 @@ func _draw() -> void:
 	draw_texture_rect(BACKDROP,Rect2(Vector2(0,-position.y),Vector2(SCREEN.x,SCREEN.y+2*position.y)),false)
 	box(Rect2(24,23,49,49),Color("#345568"),14,Color("#527286"))
 	roller(Vector2(47,43),GOLD,0.66)
-	var brand: String = state.company_name.to_upper() if has_career else "ZACZNIJ SWOJĄ FIRMĘ"
+	var brand: String = (state.company_name.to_upper() + "  ·  POZIOM %d" % state.firm_level) if has_career else "ZACZNIJ SWOJĄ FIRMĘ"
 	while font.get_string_size(brand,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x > 366: brand = brand.left(brand.length()-1)
 	eyebrow(84,34,brand)
 	strong(84,67,"Od Wałka do Ekipy",29)
@@ -1032,7 +1037,7 @@ func draw_campaign(z: int,rows: Array) -> void:
 		var price: int = state.price(State.CAMPAIGN_UPGRADE[level+1])
 		button(Rect2(39,533,402,38),"Kup poziom %d kampanii · %d zł" % [level+1,price],"upgrade_campaign",-1,GOLD,not state.can_upgrade_campaign(),14)
 	if level == 0:
-		txt(39,596,"Poziom 1 wymaga 6 REP ogółem.",14,MUTED)
+		txt(39,596,"Kampanie od poziomu firmy %d." % State.LV_CAMPAIGN if state.firm_level < State.LV_CAMPAIGN else "Kup poziom kampanii, by atakować rywali.",14,GOLD if state.firm_level < State.LV_CAMPAIGN else MUTED)
 		txt(39,624,"Kampania może osłabić rywala tylko tutaj.",14,MUTED)
 		return
 	var fee: int = state.price(State.CAMPAIGN_FEE[level])
@@ -1994,9 +1999,13 @@ func draw_base() -> void:
 					other = c
 					break
 		button(Rect2(272,156,184,45),"Przełącz: " + Cities.name_for(other),"base_visit",other,MINT,not state.can_visit(other),14)
-	for i in range(6):
-		button(Rect2(24+72.5*i,211,69,42),["Ekipa","Garaż","Hurtow.","Ekspans.","Dzielnice","Finanse"][i],"base_tab",i,MINT if i == base_tab else PANEL2,false,11)
+	var order := [6,0,1,2,3,4,5]
+	var labels := ["Ekipa","Garaż","Hurtow.","Ekspans.","Dzielnice","Finanse","Firma"]
+	for i in range(order.size()):
+		var t: int = order[i]
+		button(Rect2(24+62.0*i,211,58,42),labels[t],"base_tab",t,MINT if t == base_tab else PANEL2,false,10)
 	match base_tab:
+		6: draw_firm()
 		0: draw_base_crew()
 		1: draw_garage()
 		2: draw_suppliers()
@@ -2004,6 +2013,54 @@ func draw_base() -> void:
 		4: draw_districts()
 		5: draw_finance()
 	button(Rect2(24,719,432,51),"Wróć na mapę","city",-1,PANEL2)
+
+func draw_firm() -> void:
+	var lv: int = state.firm_level
+	box(Rect2(24,266,432,126),PANEL,18,GOLD,1)
+	eyebrow(43,292,"POZIOM FIRMY  /  %d Z %d" % [lv,State.LV_MAX])
+	strong(43,322,State.LV_NAMES[lv],22,GOLD)
+	var have := ""
+	for l in range(1,lv+1):
+		for perk in State.LV_PERKS[l]: have += ("" if have.is_empty() else " · ") + perk
+	var parts := wrap_plain(have,394,12)
+	for i in range(mini(3,parts.size())): txt(43,344+i*16,parts[i],12,MUTED)
+	if lv >= State.LV_MAX:
+		box(Rect2(24,402,432,120),PANEL,18)
+		strong(43,440,"Najwyższy poziom",20,MINT)
+		txt(43,468,"Dalszy rozwój: nowe sposoby gry w kolejnych wersjach.",13,MUTED)
+	else:
+		var n := lv+1
+		box(Rect2(24,402,432,226),PANEL,18,MINT,1)
+		eyebrow(43,428,"NASTĘPNY POZIOM  /  %d" % n)
+		strong(43,456,State.LV_NAMES[n],20)
+		txt(43,480,"Koszt: %d REP + %d zł  (masz %d REP, %d zł)" % [State.LV_REP_COST[n],State.LV_CASH_COST[n],state.reputation,state.cash],12,MUTED)
+		var y := 496.0
+		for perk in State.LV_PERKS[n]:
+			txt(55,y+12,"+  " + String(perk),12,MINT)
+			y += 17.0
+		var why: String = state.next_level_block()
+		if not why.is_empty(): txt(43,y+14,why,12,GOLD)
+		button(Rect2(43,588,394,34),"Awansuj firmę · %d REP + %d zł" % [State.LV_REP_COST[n],State.LV_CASH_COST[n]],"level_up",-1,GOLD,not why.is_empty(),14)
+	# Drabina poziomów
+	var top := 640.0 if lv < State.LV_MAX else 534.0
+	for l in range(1,State.LV_MAX+1):
+		var r := Rect2(24+(l-1)*72.5,top,69,62 if lv < State.LV_MAX else 120)
+		box(r,PANEL2 if l <= lv else PANEL,10,GOLD if l == lv else Color.TRANSPARENT,1)
+		center_bold(r.get_center().x,top+24,"%d" % l,16,GOLD if l <= lv else MUTED)
+		center(r.get_center().x,top+44,"zdobyty" if l <= lv else "%d REP" % State.LV_REP_COST[l],10,MINT if l <= lv else MUTED)
+
+func wrap_plain(words: String, width: float, size: int) -> Array[String]:
+	var out: Array[String] = []
+	var line := ""
+	for word in words.split(" ",false):
+		var next := word if line.is_empty() else line + " " + word
+		if font.get_string_size(next,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x > width and not line.is_empty():
+			out.append(line)
+			line = word
+		else:
+			line = next
+	if not line.is_empty(): out.append(line)
+	return out
 
 func draw_base_crew() -> void:
 	box(Rect2(24,272,432,161),PANEL,18)
@@ -2026,7 +2083,7 @@ func draw_base_crew() -> void:
 			button(Rect2(228,366,209,44),"Zatrudnij (%d/%d)" % [state.staffed(),limit],"hire",-1,MINT,state.staffed() >= limit or not state.can_spend(state.price(State.HIRE_COST)),15)
 			if not state.hire_block().is_empty(): txt(228,424,state.hire_block().get_slice(" (",0),11,GOLD)
 	else:
-		txt(43,336,"Zatrudnij pomocnika. Wymaga 5 reputacji.",16,MUTED)
+		txt(43,336,"Zatrudnij pomocnika (od poziomu firmy 2).",16,MUTED)
 		button(Rect2(43,366,394,44),"Zatrudnij  /  %d zł" % state.price(State.HIRE_COST),"hire",-1,MINT,not state.can_spend(state.price(State.HIRE_COST)) or state.reputation < State.HIRE_MIN_REP)
 		if not state.hire_block().is_empty(): txt(43,424,state.hire_block(),11,GOLD)
 	draw_workers()
@@ -2195,7 +2252,7 @@ func draw_garage() -> void:
 	elif level == 0:
 		var note := "Bez auta: %d zł za lokalny dowóz." % State.LOCAL_TRAVEL if state.away() else "Pozwala otworzyć rynek w drugim mieście."
 		txt(43,375,note,15,MUTED)
-		txt(43,405,"Wymagana reputacja: %d." % State.VAN_REP,15,MUTED)
+		txt(43,405,"Od poziomu firmy %d." % State.LV_VAN,15,MUTED)
 		button(Rect2(43,448,394,48),"Kup dostawczak · %d zł" % state.price(State.VAN_COST),"van",-1,GOLD,not state.van_eligible(),16)
 		if not state.van_eligible(): txt(43,516,state.van_block(),12,GOLD)
 	elif level < State.VAN_MAX_LEVEL:
@@ -2231,7 +2288,7 @@ func draw_suppliers() -> void:
 		if next > State.WHOLESALE_MAX:
 			txt(41,y+116,"Najlepszy możliwy kontrakt.",14,MINT)
 			continue
-		var need := "Poziom %d: −%d%% · %d rep" % [next,int(info.rates[next]),State.WHOLESALE_REP[next]]
+		var need := "Poziom %d: −%d%% · firma poz. %d" % [next,int(info.rates[next]),State.LV_WHOLESALE[next]]
 		if State.WHOLESALE_STAFF[next] > 0: need += " · %d os. w ekipach" % State.WHOLESALE_STAFF[next]
 		txt(41,y+116,need,13,MUTED)
 		var block: String = state.wholesale_block(next,sup)
@@ -2260,7 +2317,7 @@ func draw_suppliers_compact(list: Array) -> void:
 		if next > State.WHOLESALE_MAX:
 			txt(41,y+90,"Najlepszy możliwy kontrakt.",13,MINT)
 			continue
-		var need := "Poziom %d: −%d%% · %d rep" % [next,int(info.rates[next]),State.WHOLESALE_REP[next]]
+		var need := "Poziom %d: −%d%% · firma poz. %d" % [next,int(info.rates[next]),State.LV_WHOLESALE[next]]
 		if State.WHOLESALE_STAFF[next] > 0: need += " · %d os." % State.WHOLESALE_STAFF[next]
 		var block: String = state.wholesale_block(next,sup)
 		if not block.is_empty(): need += "  ·  " + block
@@ -2280,7 +2337,7 @@ func draw_expansion() -> void:
 	if state.branch:
 		pass
 	elif not state.expanded:
-		txt(43,364,"Dostawczak, %d zleceń, %d rep, %d zł. Dojazd %d zł." % [State.EXPANSION_JOBS,State.EXPANSION_REP,state.price(State.EXPANSION_COST),state.remote_travel()],13,MUTED)
+		txt(43,364,"Firma poz. %d, dostawczak, %d zleceń, %d zł. Dojazd %d zł." % [State.LV_EXPANSION,State.EXPANSION_JOBS,state.price(State.EXPANSION_COST),state.remote_travel()],13,MUTED)
 		var why_exp: String = state.expansion_block()
 		if not why_exp.is_empty(): txt(43,400,why_exp,13,GOLD)
 		var opts: Array = state.expansion_options()
@@ -2306,7 +2363,7 @@ func draw_expansion() -> void:
 
 func draw_branch_list() -> void:
 	box(Rect2(24,272,432,209),PANEL,18)
-	eyebrow(43,300,"ODDZIAŁY FIRMY  /  KOLEJNY: OD %d ZŁ · %d REP" % [State.MORE_BRANCH_COST,State.MORE_BRANCH_REP])
+	eyebrow(43,300,"ODDZIAŁY FIRMY  /  KOLEJNY: OD %d ZŁ · FIRMA POZ. %d" % [State.MORE_BRANCH_COST,State.LV_MORE_BRANCHES])
 	var bases: Array = state.base_cities()
 	var shown := mini(3,Cities.PLAYABLE.size())
 	var rows: Array[int] = [state.home_city]
@@ -2337,7 +2394,7 @@ func draw_branch_list() -> void:
 		txt(43,by+21,"Tryb prezesa: ekipy same pracują w siedzibie.",12,GOLD)
 		button(Rect2(322,by+2,115,32),"Włączony" if state.boss_on else "Wyłączony","toggle_boss",-1,MINT if state.boss_on else PANEL2,false,12)
 	else:
-		txt(43,by+14,"Tryb prezesa: %d oddz. i %d REP (masz %d i %d)." % [need,State.BOSS_REP,state.branch_cities().size(),state.reputation],12,MUTED)
+		txt(43,by+14,"Tryb prezesa od poziomu firmy %d (masz %d)." % [State.LV_BOSS,state.firm_level],12,MUTED)
 		txt(43,by+31,"Wtedy siedziba pracuje samymi ekipami.",12,MUTED)
 
 func draw_automation() -> void:
@@ -2393,7 +2450,11 @@ func gear_row(y: float,id: int) -> void:
 		if g.id == id:
 			var level: int = state.tool_level(id)
 			if level == 0:
-				tool_row(y,g.name,g.desc,"gear",id,state.price(g.cost),false,id == 7 and not state.crew_ready())
+				var need: int = state.gear_level(id)
+				if state.firm_level < need:
+					tool_row(y,g.name,"Od poziomu firmy %d" % need,"gear",id,state.price(g.cost),false,true)
+				else:
+					tool_row(y,g.name,g.desc,"gear",id,state.price(g.cost),false,id == 7 and not state.crew_ready())
 			else:
 				var reason := "Poziom %d/%d  ·  %s" % [level,State.TOOL_MAX_LEVEL,speed_note(level)]
 				tool_row(y,g.name,reason,"gear_pro",id,state.tool_upgrade_cost(id),level >= State.TOOL_MAX_LEVEL,false,"Ulepsz")

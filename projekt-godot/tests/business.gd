@@ -32,7 +32,9 @@ func verify_economy(home: int) -> void:
 	s.company_name = "Dom i spółka"
 	s.career_seed = 908
 	s.cash = 16000
+	s.firm_level = 1
 	check(not s.buy_van() and not s.unlock_expansion() and not s.buy_wholesale(1),"early investments are gated")
+	s.firm_level = 6
 	s.jobs_done = 4
 	s.reputation = 15
 	check(s.buy_gear(3) and s.unlock_zone(1),"home district opened")

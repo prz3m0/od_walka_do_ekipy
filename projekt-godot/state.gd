@@ -29,7 +29,7 @@ const TRADES := ["Malowanie","Podłogi","Płytki","Dachy","Budowa domów"]
 const WINDOW := 64.0
 # v0.19: wszystkie prace trwają 2x dłużej (ręczne, pomocnik i wysłana ekipa).
 const WORK_TIME_SCALE := 2.0
-const SAVE_VERSION := 13
+const SAVE_VERSION := 14
 const CAMPAIGN_UPGRADE := [0,900,1750,2950,4400,6200,8500]
 const CAMPAIGN_FEE := [0,220,440,680,900,1150,1400]
 const CAMPAIGN_ODDS := [0,58,70,82,86,90,94]
@@ -249,7 +249,7 @@ func more_branch_options() -> Array[int]:
 
 func more_branch_block(c: int) -> String:
 	if c not in more_branch_options(): return "Niedostępne."
-	if reputation < MORE_BRANCH_REP: return "Potrzeba %d REP (masz %d)" % [MORE_BRANCH_REP,reputation]
+	if firm_level < LV_MORE_BRANCHES: return level_note(LV_MORE_BRANCHES)
 	return cash_block(more_branch_cost(c))
 
 func more_branch_cost(c: int) -> int:
@@ -266,13 +266,13 @@ func boss_needed_branches() -> int:
 	return mini(BOSS_BRANCHES,Cities.PLAYABLE.size()-1)
 
 func boss_unlocked() -> bool:
-	return branch_cities().size() >= boss_needed_branches() and reputation >= BOSS_REP
+	return firm_level >= LV_BOSS
 
 func boss_here() -> bool:
 	return boss_on and boss_unlocked() and not away()
 
 func van_eligible() -> bool:
-	return (not away() or branch) and van_level() == 0 and reputation >= VAN_REP and can_spend(price(VAN_COST))
+	return (not away() or branch) and van_level() == 0 and firm_level >= LV_VAN and can_spend(price(VAN_COST))
 
 func buy_van() -> bool:
 	if not van_eligible(): return false
@@ -323,7 +323,7 @@ func wholesale_block(level: int, sup := -1) -> String:
 	var switching := sup != supplier and wholesale > 0
 	var next := 1 if switching else wholesale+1
 	if level != next: return "Najpierw poprzedni poziom." if level > next else "Podpisano."
-	if reputation < WHOLESALE_REP[level]: return "Wymaga %d reputacji." % WHOLESALE_REP[level]
+	if firm_level < LV_WHOLESALE[level]: return level_note(LV_WHOLESALE[level])
 	if company_staff() < WHOLESALE_STAFF[level]: return "Wymaga %d osób w ekipach firmy." % WHOLESALE_STAFF[level]
 	if not can_spend(supplier_fee(sup,level)): return "Za mało gotówki."
 	return ""
@@ -340,7 +340,7 @@ func buy_wholesale(level: int, sup := -1) -> bool:
 	return true
 
 func expansion_eligible() -> bool:
-	return van and not expanded and jobs_done >= EXPANSION_JOBS and reputation >= EXPANSION_REP and can_spend(price(EXPANSION_COST))
+	return van and not expanded and firm_level >= LV_EXPANSION and jobs_done >= EXPANSION_JOBS and can_spend(price(EXPANSION_COST))
 
 func unlock_expansion(c := -1) -> bool:
 	if not expansion_eligible(): return false
@@ -352,7 +352,7 @@ func unlock_expansion(c := -1) -> bool:
 	return true
 
 func branch_eligible() -> bool:
-	return expanded and not branch and not active and away_jobs >= BRANCH_JOBS and can_spend(price(BRANCH_COST))
+	return expanded and firm_level >= LV_BRANCH and not branch and not active and away_jobs >= BRANCH_JOBS and can_spend(price(BRANCH_COST))
 
 func buy_branch() -> bool:
 	if not branch_eligible(): return false
@@ -379,7 +379,7 @@ func capture_city_record() -> Dictionary:
 		"supplier":supplier,"wholesale":wholesale,
 		"district_points":district_points.duplicate(),"rival_wins":rival_wins.duplicate(),
 		"rival_losses":rival_losses.duplicate(),"campaign_waves":campaign_waves.duplicate(),
-		"campaigns":campaigns.duplicate(true),"rival_growth_wave":rival_growth_wave,
+		"campaigns":campaigns.duplicate(true),"rival_growth_wave":rival_growth_wave,"aggressor":aggressor,
 		"last_material":last_material,"last_travel":last_travel,
 		"work":{"id":job,"quote":original_details.duplicate(true),"progress":progress.duplicate(),
 			"paid":material_paid,"travel":travel_paid,"legacy":legacy_active,"until":crew_until} if active else {}
@@ -517,7 +517,7 @@ func send_crew() -> bool:
 	return true
 
 func can_upgrade_auto() -> bool:
-	return branch and helper and auto_level < AUTO_MAX_LEVEL and can_spend(price(AUTO_FEES[auto_level+1]))
+	return branch and firm_level >= LV_AUTO and helper and auto_level < AUTO_MAX_LEVEL and can_spend(price(AUTO_FEES[auto_level+1]))
 
 func buy_auto() -> bool:
 	if not can_upgrade_auto(): return false
@@ -614,6 +614,7 @@ func restore_rivals(record: Dictionary) -> void:
 	campaign_waves = clean_scores(record.get("campaign_waves",{}))
 	rival_wave = int(record.get("rival_wave",-1))
 	rival_growth_wave = int(record.get("rival_growth_wave",-1))
+	aggressor = int(record.get("aggressor",-1))
 	campaigns.clear()
 	var saved: Variant = record.get("campaigns",[])
 	if saved is Array:
@@ -657,7 +658,7 @@ func rival_district_rep(z: int,id: int) -> int:
 	var city_growth := mini(18,floori(sqrt(float(maxi(0,local_rep)))*.8))
 	var entry_head_start := mini(8,floori(float(reputation)/12.0)) if away() else 0
 	var lag := int(RIVAL_DISTRICT_LAG[id])+z%2
-	var base := maxi(seed_points+wins+city_growth+entry_head_start,district_rep(z)-lag)
+	var base := maxi(seed_points+wins+city_growth+entry_head_start+aggressor_start(z,id),district_rep(z)-lag)
 	return maxi(0,base-int(rival_losses.get(key,0)))
 
 func max_rival_district_rep(z: int) -> int:
@@ -685,7 +686,7 @@ func ranking(z := -1) -> Array:
 	return result
 
 func can_upgrade_campaign() -> bool:
-	return campaign_level < CAMPAIGN_MAX and reputation >= 6 and can_spend(price(CAMPAIGN_UPGRADE[campaign_level+1]))
+	return campaign_level < CAMPAIGN_MAX and firm_level >= LV_CAMPAIGN and can_spend(price(CAMPAIGN_UPGRADE[campaign_level+1]))
 
 func upgrade_campaign() -> bool:
 	if not can_upgrade_campaign(): return false
@@ -744,7 +745,7 @@ func zone_open(z: int) -> bool: return z in unlocked
 func can_spend(cost: int) -> bool: return cash >= cost + RESERVE
 
 func zone_requirement(z: int) -> String:
-	var text := "%d ukończonych · %d rep · %d zł" % [ZONE_JOBS[z],ZONE_REP[z],zone_fee(z)]
+	var text := "%d ukończonych · %d zł" % [ZONE_JOBS[z],zone_fee(z)]
 	if zone_level_need(z) > 0: text += " · poz. %d" % zone_level_need(z)
 	return text
 
@@ -753,12 +754,12 @@ func zone_gear(z: int) -> String:
 	if not zone_open(parent): return "Najpierw otwórz: " + zone_name(parent)
 	var need := "Wymaga pilarki do podłóg." if z == 1 else "Wymaga podestu i wyposażonego pomocnika."
 	if zone_level_need(z) > 0 and not zone_level_ok(z):
-		need += " Oraz pracownika albo sprzętu na poziomie %d (masz %d)." % [zone_level_need(z),company_level()]
+		need += " Oraz pracownika albo sprzętu na poziomie %d (masz %d)." % [zone_level_need(z),crew_tier()]
 	return need
 
 func zone_eligible(z: int) -> bool:
 	if z < 1 or z >= zone_count() or zone_open(z): return false
-	if not zone_open(int(layout.ZONE_PARENTS[z])) or jobs_done < ZONE_JOBS[z] or reputation < ZONE_REP[z] or not can_spend(zone_fee(z)) or not zone_level_ok(z): return false
+	if not zone_open(int(layout.ZONE_PARENTS[z])) or jobs_done < ZONE_JOBS[z] or not can_spend(zone_fee(z)) or not zone_level_ok(z): return false
 	return 3 in gear if z == 1 else (1 in gear and crew_ready())
 
 func unlock_zone(z: int) -> bool:
@@ -770,7 +771,7 @@ func unlock_zone(z: int) -> bool:
 func buy_gear(id: int) -> bool:
 	for x in GEAR:
 		if x.id != id: continue
-		if id in gear or not can_spend(price(x.cost)): return false
+		if id in gear or not can_spend(price(x.cost)) or firm_level < gear_level(id): return false
 		if id == 7 and not crew_ready(): return false
 		cash -= price(x.cost)
 		gear.append(id)
@@ -785,7 +786,7 @@ func can_trade(t: int) -> bool:
 		1: return 3 in gear
 		2: return 2 in gear
 		3: return 1 in gear and 4 in gear
-		4: return 5 in gear and 6 in gear and not build_districts().is_empty() and reputation >= 22
+		4: return 5 in gear and 6 in gear and not build_districts().is_empty() and firm_level >= LV_BUILD
 	return false
 
 func build_districts() -> Array[int]:
@@ -1437,7 +1438,7 @@ func open_job(id: int, quote: Dictionary = {}) -> void:
 	for _t in original_details.tasks: progress.append(0.0)
 
 func hire() -> bool:
-	if staffed() >= staff_limit() or not can_spend(price(HIRE_COST)) or reputation < HIRE_MIN_REP: return false
+	if staffed() >= staff_limit() or not can_spend(price(HIRE_COST)) or firm_level < LV_HIRE: return false
 	cash -= price(HIRE_COST)
 	staff = staffed()+1
 	helper = true
@@ -1445,8 +1446,9 @@ func hire() -> bool:
 	return true
 
 func staff_limit() -> int:
-	if away(): return STAFF_MAX if branch else 1
-	return STAFF_MAX if branch else HOME_STAFF_EARLY
+	var cap := int(LV_STAFF[clampi(firm_level,1,LV_MAX)])
+	if away() and not branch: return mini(cap,1)
+	return cap
 
 func upgrade() -> bool:
 	if upgraded: return upgrade_tool(0)
@@ -1580,7 +1582,7 @@ func snapshot() -> Dictionary:
 	var records := city_records.duplicate(true)
 	records[str(city_id)] = capture_city_record()
 	return {"version":SAVE_VERSION,"city_id":home_city,"current_city":city_id,"company_name":company_name,"campaign_level":campaign_level,
-		"van":van,"home_van_level":home_van_level,"branch_van_level":branch_van_level,"wholesale":wholesale,"supplier":supplier,"legacy_wholesale":legacy_wholesale,"expanded":expanded,"branch":branch,"away_jobs":away_jobs,"extra_branches":extra_branches.duplicate(),"expansion_pick":expansion_pick,"branch_vans":branch_vans.duplicate(),"side_crews":side_crews.duplicate(true),"boss_on":boss_on,"city_records":records,"travel_paid":travel_paid,"gear":gear.duplicate(),"pro_tools":pro_tools.duplicate(),"unlocked":unlocked.duplicate(),"material_paid":material_paid,
+		"van":van,"home_van_level":home_van_level,"branch_van_level":branch_van_level,"wholesale":wholesale,"supplier":supplier,"legacy_wholesale":legacy_wholesale,"expanded":expanded,"branch":branch,"away_jobs":away_jobs,"extra_branches":extra_branches.duplicate(),"expansion_pick":expansion_pick,"branch_vans":branch_vans.duplicate(),"side_crews":side_crews.duplicate(true),"boss_on":boss_on,"firm_level":firm_level,"city_records":records,"travel_paid":travel_paid,"gear":gear.duplicate(),"pro_tools":pro_tools.duplicate(),"unlocked":unlocked.duplicate(),"material_paid":material_paid,
 		"career_seed":career_seed,"market_wave":market_wave,"market_board":market_board(),"active_quote":original_details.duplicate(true) if active else {},
 		"legacy_active":legacy_active,"market_time":market_time,"saved_at":Time.get_unix_time_from_system(),"ladder":ladder,"renovation":renovation,"last_closed":last_closed.duplicate(),"jobs_done":jobs_done,"job":job,"completed":completed.duplicate(),"cash":cash,"reputation":reputation,"helper":helper,"crew_kit":crew_kit,"upgraded":upgraded,"active":active,"progress":progress.duplicate(),"parallel_time":parallel_time,"crew_until":crew_until,"local_rep":local_rep,"equipment":equipment_record(),"branch_events":branch_events.duplicate(),"economy":economy_record()}
 
@@ -1714,6 +1716,7 @@ func restore(d: Dictionary) -> void:
 			for i in range(progress.size()): progress[i] = clampf(float(saved[i]),0,1)
 
 	restore_economy(d.get("economy",{}))
+	firm_level = clampi(int(d.get("firm_level",0)),0,LV_MAX)
 	if version >= 10:
 		restore_equipment(d.get("equipment",{}))
 		local_rep = maxi(0,int(d.get("local_rep",0)))
@@ -1736,6 +1739,7 @@ func restore(d: Dictionary) -> void:
 			if branch and not active:
 				restore_equipment({})
 				completed.clear()
+	if firm_level <= 0: firm_level = derive_level()
 
 # ---------------- v0.20: ekonomia tycoona ----------------
 # Tydzień gry = 8 rotacji ofert (ok. 8,5 minuty). Na koniec tygodnia firma płaci
@@ -2019,18 +2023,27 @@ func rival_tick() -> void:
 	rival_growth_wave = market_wave
 
 func rival_growth(wave: int) -> void:
+	maybe_new_aggressor(wave)
 	for id in rival_ids():
 		var rng := wave_rng(wave,52021+id*37)
 		var focus := rival_home(id) if rng.randi_range(1,100) <= 50 else rng.randi_range(0,zone_count()-1)
+		var gain := rng.randi_range(1,2)
+		if id == aggressor_id():
+			focus = aggressor_focus(rng)
+			gain = rng.randi_range(2,4)
 		var key := rival_key(focus,id)
 		var before := rival_district_rep(focus,id)
-		rival_wins[key] = mini(RIVAL_CAP,int(rival_wins.get(key,0))+rng.randi_range(1,2))
+		rival_wins[key] = mini(RIVAL_CAP,int(rival_wins.get(key,0))+gain)
 		if before < DOMINANCE and rival_district_rep(focus,id) >= DOMINANCE and district_rep(focus) < DOMINANCE:
 			branch_events.append("%s dominuje: %s" % [firm_name(id),zone_name(focus)])
 
 func rival_campaign(wave: int) -> void:
 	var rng := wave_rng(wave,63107)
-	if rng.randi_range(1,100) > RIVAL_CAMPAIGN_CHANCE: return
+	var roll := rng.randi_range(1,100)
+	if aggressor_id() >= 0 and roll > RIVAL_CAMPAIGN_CHANCE and roll <= RIVAL_CAMPAIGN_CHANCE+10:
+		aggressor_campaign(rng)
+		return
+	if roll > RIVAL_CAMPAIGN_CHANCE: return
 	var by := rng.randi_range(0,rival_count()-1)
 	# Atakujący wybiera dzielnicę, w której ktoś inny jest najmocniejszy.
 	var best_z := -1
@@ -2064,6 +2077,7 @@ func rival_campaign(wave: int) -> void:
 # (3 osoby), która sama bierze zlecenie z tablicy ofert tej bazy.
 
 func side_slots(people: int) -> int:
+	if firm_level < LV_SIDE_CREWS: return 0
 	return floori(float(people)/float(CREW_SPLIT))
 
 func main_crew_size() -> int:
@@ -2186,7 +2200,7 @@ func zone_level_need(z: int) -> int:
 	if z < 1 or levels.is_empty(): return 0
 	return int(levels[mini(z,levels.size()-1)])
 
-func company_level() -> int:
+func crew_tier() -> int:
 	var best := 1
 	sync_workers()
 	for w in workers: best = maxi(best,int(w.get("level",1)))
@@ -2195,7 +2209,7 @@ func company_level() -> int:
 	return best
 
 func zone_level_ok(z: int) -> bool:
-	return company_level() >= zone_level_need(z)
+	return crew_tier() >= zone_level_need(z)
 
 
 # ---------------------------------------------------------------------------
@@ -2209,12 +2223,13 @@ func expansion_block() -> String:
 	if expanded: return ""
 	if not van: return "Najpierw kup dostawczak (Garaż)."
 	if jobs_done < EXPANSION_JOBS: return "Potrzeba %d zleceń (masz %d)" % [EXPANSION_JOBS,jobs_done]
-	if reputation < EXPANSION_REP: return "Potrzeba %d REP (masz %d)" % [EXPANSION_REP,reputation]
+	if firm_level < LV_EXPANSION: return level_note(LV_EXPANSION)
 	return cash_block(price(EXPANSION_COST))
 
 func branch_block() -> String:
 	if branch: return ""
 	if not expanded: return "Najpierw wejdź na drugi rynek."
+	if firm_level < LV_BRANCH: return level_note(LV_BRANCH)
 	if active: return "Najpierw skończ bieżące zlecenie."
 	if away_jobs < BRANCH_JOBS: return "Potrzeba %d zleceń w drugim mieście (masz %d)" % [BRANCH_JOBS,away_jobs]
 	return cash_block(price(BRANCH_COST))
@@ -2222,19 +2237,149 @@ func branch_block() -> String:
 func van_block() -> String:
 	if away() and not branch: return "Auto kupisz po otwarciu filii."
 	if van_level() == 0:
-		if reputation < VAN_REP: return "Potrzeba %d REP (masz %d)" % [VAN_REP,reputation]
+		if firm_level < LV_VAN: return level_note(LV_VAN)
 		return cash_block(price(VAN_COST))
 	if van_level() >= VAN_MAX_LEVEL: return ""
 	return cash_block(van_upgrade_cost())
 
 func hire_block() -> String:
 	if staffed() >= staff_limit():
-		return "Limit %d osób. Więcej po otwarciu filii." % staff_limit() if staff_limit() < STAFF_MAX else "Pełna ekipa (%d)." % STAFF_MAX
-	if reputation < HIRE_MIN_REP: return "Potrzeba %d REP (masz %d)" % [HIRE_MIN_REP,reputation]
+		return "Limit %d osób. Więcej na wyższym poziomie firmy." % staff_limit() if staff_limit() < STAFF_MAX else "Pełna ekipa (%d)." % STAFF_MAX
+	if firm_level < LV_HIRE: return level_note(LV_HIRE)
 	return cash_block(price(HIRE_COST))
 
 func auto_block() -> String:
+	if firm_level < LV_AUTO: return level_note(LV_AUTO)
 	if not branch: return "Automat po otwarciu filii."
 	if not helper: return "Najpierw zatrudnij pomocnika w tej bazie."
 	if auto_level >= AUTO_MAX_LEVEL: return ""
 	return cash_block(price(AUTO_FEES[auto_level+1]))
+
+
+# ---------------------------------------------------------------------------
+# v0.30: poziomy firmy. Awans kosztuje punkty reputacji i gotówkę
+# i odblokowuje kolejne możliwości rozwoju.
+const LV_MAX := 6
+const LV_NAMES := ["","Jednoosobowa działalność","Mała ekipa","Firma remontowa","Firma z filią","Sieć oddziałów","Holding budowlany"]
+const LV_REP_COST := [0,0,12,35,70,130,220]
+const LV_CASH_COST := [0,0,800,2500,6000,12000,25000]
+const LV_STAFF := [0,0,1,3,6,12,12]
+const LV_HIRE := 2
+const LV_VAN := 2
+const LV_WHOLESALE := [0,2,3,4,5]
+const LV_EXPANSION := 3
+const LV_CAMPAIGN := 3
+const LV_BRANCH := 4
+const LV_AUTO := 4
+const LV_MORE_BRANCHES := 5
+const LV_BUILD := 5
+const LV_SIDE_CREWS := 5
+const LV_BOSS := 6
+const LV_PERKS := [[],
+	["Pracujesz sam","Malowanie i podłogi","Drabina i pilarka"],
+	["Pomocnik do każdej pracy","Dostawczak","1. kontrakt z hurtownią"],
+	["Reszta sprzętu: płytki, dachy, zestaw fachowy","Wyjazd do innego miasta","Kampanie przeciw rywalom","Do 3 osób, hurtownia poz. 2"],
+	["Filia w drugim mieście","Automat zleceń","Do 6 osób, hurtownia poz. 3"],
+	["Kolejne oddziały w województwie","Budowa domów (betoniarka, niwelator)","Druga i trzecia ekipa, do 12 osób","Hurtownia poz. 4"],
+	["Tryb prezesa: siedziba pracuje samymi ekipami","Pełnia możliwości firmy"]]
+var firm_level := 1
+
+func _init() -> void:
+	# Tylko testy: stare testy sprawdzają mechaniki bez blokad poziomu.
+	var forced := OS.get_environment("WALEK_TEST_LEVEL")
+	if not forced.is_empty(): firm_level = clampi(int(forced),1,LV_MAX)
+
+func gear_level(id: int) -> int:
+	match id:
+		1, 3: return 1
+		2, 4, 7: return 3
+		5, 6: return LV_BUILD
+	return 1
+
+func level_note(level: int) -> String:
+	return "Wymaga poziomu firmy %d (%s)" % [level,LV_NAMES[clampi(level,1,LV_MAX)]]
+
+func next_level_block() -> String:
+	if firm_level >= LV_MAX: return "Najwyższy poziom."
+	var n := firm_level+1
+	if reputation < int(LV_REP_COST[n]): return "Brakuje %d REP (masz %d z %d)" % [int(LV_REP_COST[n])-reputation,reputation,int(LV_REP_COST[n])]
+	return cash_block(int(LV_CASH_COST[n]))
+
+func level_up() -> bool:
+	if not next_level_block().is_empty(): return false
+	var n := firm_level+1
+	reputation -= int(LV_REP_COST[n])
+	cash -= int(LV_CASH_COST[n])
+	ledger("levels",int(LV_CASH_COST[n]))
+	firm_level = n
+	branch_events.append("Awans firmy: poziom %d" % n)
+	return true
+
+func derive_level() -> int:
+	# Stare zapisy: poziom zgodny z tym, co firma już ma.
+	var lv := 1
+	if helper or van or wholesale > 0: lv = 2
+	if expanded or 2 in gear or 4 in gear or campaign_level > 0: lv = 3
+	if branch: lv = 4
+	if not extra_branches.is_empty() or 5 in gear or staff > 6: lv = 5
+	if boss_on: lv = 6
+	return lv
+
+
+# ---------------------------------------------------------------------------
+# v0.30: groźny rywal. W Szczecinie od startu ma przejęte dzielnice; w innych
+# miastach może się pojawić. Goni gracza tam, gdzie gracz jest najmocniejszy.
+var aggressor := -1
+
+func aggressor_id() -> int:
+	if aggressor >= 0 and aggressor < rival_count(): return aggressor
+	var info: Dictionary = Cities.PLAYABLE[city_id].get("aggressor",{})
+	return int(info.get("id",-1)) if not info.is_empty() else -1
+
+func aggressor_start(z: int, id: int) -> int:
+	if id != aggressor_id(): return 0
+	var info: Dictionary = Cities.PLAYABLE[city_id].get("aggressor",{})
+	var start: Dictionary = info.get("districts",{})
+	return int(start.get(str(z),0))
+
+func aggressor_focus(rng: RandomNumberGenerator) -> int:
+	var id := aggressor_id()
+	if rng.randi_range(1,100) <= 60:
+		# Depcze po piętach: tam, gdzie gracz ma najwięcej, a rywal jeszcze go nie przegonił.
+		var best := -1
+		var best_rep := 4
+		for z in range(zone_count()):
+			if district_rep(z) > best_rep and rival_district_rep(z,id) < district_rep(z)+15:
+				best = z; best_rep = district_rep(z)
+		if best >= 0: return best
+	var weakest := 0
+	var low := 100000
+	for z in range(zone_count()):
+		var r := rival_district_rep(z,id)
+		if r < DOMINANCE+20 and r > 0 and r < low:
+			low = r; weakest = z
+	return weakest
+
+func maybe_new_aggressor(wave: int) -> void:
+	if aggressor_id() >= 0 or jobs_done < 25: return
+	var rng := wave_rng(wave,88411)
+	if rng.randi_range(1,150) != 1: return
+	aggressor = rng.randi_range(0,rival_count()-1)
+	branch_events.append("%s rośnie w siłę w mieście %s!" % [firm_name(aggressor),Cities.name_for(city_id)])
+
+func aggressor_campaign(rng: RandomNumberGenerator) -> void:
+	var by := aggressor_id()
+	var best_z := -1
+	var best_rep := 14
+	for z in range(zone_count()):
+		if zone_open(z) and district_rep(z) > best_rep:
+			best_z = z; best_rep = district_rep(z)
+	if best_z < 0: return
+	for c in active_campaigns(best_z):
+		if int(c.by) == by: return
+	var loss := 0
+	if rng.randi_range(1,100) <= 70:
+		loss = mini(best_rep,rng.randi_range(4,8+floori(float(rival_district_rep(best_z,by))/25.0)))
+		district_points[str(best_z)] = maxi(0,district_rep(best_z)-loss)
+	add_campaign(best_z,by,-1,loss)
+	branch_events.append("%s: kampania przeciw Tobie, %s" % [firm_name(by),"−%d REP" % loss if loss > 0 else "bez skutku"])
