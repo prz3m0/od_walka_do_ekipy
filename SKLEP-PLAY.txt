@@ -1,0 +1,15 @@
+SKLEP PLAY – jak zbudować plik AAB (na swoim komputerze)
+
+1. Zainstaluj Android Studio (SDK) oraz Godot 4.5.1 i szablony eksportu 4.5.1.
+   Godot: Edytor > Ustawienia edytora > Eksport > Android > ścieżka Android SDK.
+2. Klucz przesyłania (RAZ, potem trzymaj go z kopią zapasową, POZA repozytorium):
+   keytool -genkey -v -keystore upload.keystore -alias upload -keyalg RSA -keysize 2048 -validity 10000
+   Bez tego klucza nie wydasz aktualizacji gry.
+3. Godot: Projekt > Zainstaluj szablon kompilacji Androida (tworzy folder android/).
+4. Projekt > Eksportuj > "Sklep Play (AAB)" (pakiet pl.wosproutgames.odwalkadoekipy, Gradle, AAB).
+   W polach Release: upload.keystore, alias "upload", hasło. Eksportuj do builds/od-walka-do-ekipy.aab.
+5. Przy każdej nowej wersji zwiększ version/code (np. 31, 32...) w obu presetach.
+6. Play Console: Polityka prywatności = adres strony z docs/index.html (GitHub Pages).
+   Bezpieczeństwo danych: "Aplikacja nie zbiera ani nie udostępnia danych".
+   Reklamy: nie. Konta: nie. Nowe konto prywatne: test zamknięty, 12 testerów przez 14 dni.
+Preset "Android" (pl.odwalkadoekipy.prototyp, APK) zostaje do testów na telefonie.
