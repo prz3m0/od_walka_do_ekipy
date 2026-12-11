@@ -149,4 +149,4 @@ if __name__=='__main__':
     import sys
     files={'bialogard':'city_layout.gd','koszalin':'city_koszalin.gd','szczecin':'city_szczecin.gd'}
     for city in (sys.argv[1:] or ['bialogard','koszalin']):
-        run(city,files[city])
+        run(city,files.get(city,f'city_{city}.gd'))

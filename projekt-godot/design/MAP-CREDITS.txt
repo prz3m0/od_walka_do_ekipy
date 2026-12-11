@@ -1,4 +1,4 @@
-BIAŁOGARD, KOSZALIN I SZCZECIN • ŹRÓDŁA MAP
+20 MIAST WOJEWÓDZTWA ZACHODNIOPOMORSKIEGO • ŹRÓDŁA MAP
 
 Podkłady: Główny Urząd Geodezji i Kartografii, Baza Danych Obiektów
 Topograficznych BDOT10k, Geoportal Krajowy.
@@ -69,3 +69,24 @@ Regenerowanie:
   python design/modern_palette.py art/city_szczecin.svg art/city_szczecin.svg
   python design/city_routes.py szczecin
 
+Województwo zachodniopomorskie (v0.30) — paczki GPKG powiatów, pobrane 11.12.2026.
+Każde miasto: fragment wokół centrum (2,9–4,5 km szerokości); dzielnice w grze
+to uproszczone obszary nazwane od części miasta albo głównej ulicy, nie granice urzędowe.
+Stargard — TERYT 3214, daty plików 03.10.2026, ramka EPSG:2180: 234119, 611137, 238619, 614762.
+Kołobrzeg — TERYT 3208, daty plików 03.10.2026, ramka EPSG:2180: 273516, 704935, 277316, 707996.
+Świnoujście — TERYT 3263, daty plików 03.10.2026, ramka EPSG:2180: 185193, 680461, 188993, 683522.
+Szczecinek — TERYT 3215, daty plików 19.03.2026, ramka EPSG:2180: 345877, 650516, 349677, 653577.
+Police — TERYT 3211, daty plików 03.10.2026, ramka EPSG:2180: 203953, 638594, 207753, 641655.
+Wałcz — TERYT 3217, daty plików 03.10.2026, ramka EPSG:2180: 329294, 602140, 333094, 605201.
+Goleniów — TERYT 3204, daty plików 03.10.2026, ramka EPSG:2180: 222672, 640621, 225572, 642957.
+Gryfino — TERYT 3206, daty plików 03.10.2026, ramka EPSG:2180: 197829, 607392, 200729, 609728.
+Gryfice — TERYT 3205, daty plików 03.10.2026, ramka EPSG:2180: 249044, 677791, 251944, 680127.
+Choszczno — TERYT 3202, daty plików 03.10.2026, ramka EPSG:2180: 259674, 593888, 262574, 596224.
+Pyrzyce — TERYT 3212, daty plików 13.03.2026, ramka EPSG:2180: 223970, 593470, 226870, 595806.
+Myślibórz — TERYT 3210, daty plików 13.03.2026, ramka EPSG:2180: 221205, 568983, 224105, 571319.
+Świdwin — TERYT 3216, daty plików 03.10.2026, ramka EPSG:2180: 286290, 660281, 289190, 662617.
+Sławno — TERYT 3213, daty plików 03.10.2026, ramka EPSG:2180: 347771, 723435, 350671, 725771.
+Drawsko Pomorskie — TERYT 3203, daty plików 03.10.2026, ramka EPSG:2180: 287215, 633115, 290115, 635451.
+Łobez — TERYT 3218, daty plików 05.02.2026, ramka EPSG:2180: 275272, 645732, 278172, 648068.
+Kamień Pomorski — TERYT 3207, daty plików 03.10.2026, ramka EPSG:2180: 221399, 685322, 224299, 687658.
+https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/32/<TERYT>_GPKG.zip

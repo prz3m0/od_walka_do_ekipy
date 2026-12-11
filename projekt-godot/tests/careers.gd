@@ -29,8 +29,8 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(g.screen == "profile" and not g.has_career,"first launch has no implicit career")
-	check(Cities.HISTORICAL.size() == 49 and Cities.PLAYABLE.size() == 3,"49 capitals plus Białogard catalog")
-	await click(g,Vector2(380,398))
+	check(Cities.HISTORICAL.size() == 49 and Cities.PLAYABLE.size() == 20,"49 capitals plus 20 playable cities")
+	await click(g,Vector2(385,337))
 	check(g.screen == "company_input" and g.selected_city == 1,"touch chooses Koszalin")
 	await click(g,Vector2(125,277))
 	check(g.company_edit.has_focus(),"name edit receives touch focus")

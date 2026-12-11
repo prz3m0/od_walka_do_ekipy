@@ -43,6 +43,7 @@ const RIVAL_NAMES := ["Solidny Fach","Remont Patrol","Metr i Młotek","Brygada N
 const REFERRAL_WINDOW := 180.0
 # v0.21: dominacja w dzielnicy dopiero od 100 REP (wcześniej 50).
 const DOMINANCE := 100
+const TOWN_RIVAL_NAMES := ["Fachowcy z Rynku","Ekipa Pomorska","Wałek i Spółka","Remonty Bryza","Murarz Plus","Złota Kielnia","Dobry Tynk","Bud-Mistrz","Farba i Fuga","Nowy Dach"]
 const EXTRA_RIVAL_NAMES := ["Odra Remonty","Portowa Ekipa","Pędzel Północ","Baszta Bud"]
 const RIVAL_DISTRICT_LAG := [2,6,4,8]
 const RIVAL_CITY_LAG := [3,8,5,10]
@@ -630,9 +631,15 @@ func rival_names() -> Array[String]:
 	rng.seed = career_seed*1000003 + 38431
 	var names := RIVAL_NAMES.duplicate()
 	var result: Array[String] = []
-	for i in range(Cities.PLAYABLE.size()*2):
+	# Pierwsze 3 miasta: nazwy jak w 0.21-0.26 (zapisy), dalsze miasta z osobnej puli.
+	for i in range(6):
 		var next_name: String = names.pop_at(rng.randi_range(0,names.size()-1))
 		if i/2 == city_id: result.append(next_name)
+	if city_id >= 3:
+		var pool := TOWN_RIVAL_NAMES.duplicate()
+		var r2 := RandomNumberGenerator.new()
+		r2.seed = career_seed*7919 + city_id*104729
+		for i in range(2): result.append(pool.pop_at(r2.randi_range(0,pool.size()-1)))
 	var extra := EXTRA_RIVAL_NAMES.duplicate()
 	while result.size() < rival_count() and not extra.is_empty():
 		result.append(extra.pop_at(rng.randi_range(0,extra.size()-1)))

@@ -406,7 +406,7 @@ def build(source, art_only=False):
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--city", choices=("bialogard","koszalin","szczecin"), default="bialogard")
+    parser.add_argument("--city", default="bialogard")
     parser.add_argument("--import-sources", type=Path, metavar="GPKG_DIR")
     parser.add_argument("--art-only", action="store_true", help="repaint every building while preserving the existing layout and saves")
     parser.add_argument("--only-data", action="store_true", help="prepare the vector extract but do not render")
@@ -419,13 +419,13 @@ if __name__=="__main__":
         METRES = (EAST-WEST)/WIDTH
         assert abs(METRES-(NORTH-SOUTH)/HEIGHT)<.001
         SEED = CONFIG["art_seed"]
-        ZONE_POLYGONS = CONFIG["polygons"]
-        ZONE_PTS = CONFIG["zone_points"]
-        START = tuple(CONFIG["start"])
+        ZONE_POLYGONS = CONFIG.get("polygons",[])
+        ZONE_PTS = CONFIG.get("zone_points",[])
+        START = tuple(CONFIG.get("start",(0,0)))
         ZONES = [(min(x for x,y in p),min(y for x,y in p),max(x for x,y in p)-min(x for x,y in p),max(y for x,y in p)-min(y for x,y in p)) for p in ZONE_POLYGONS]
     if options.import_sources:
         layers=cut_gpkg(options.import_sources)
-        for key in ("building","road","rail","river","water","forest","meadow","urban"):
+        for key in ("building","road","river","water","forest","meadow","urban"):
             if not layers[key]: raise RuntimeError(f"Missing required BDOT10k geometry: {key}")
         GEO.write_text(json.dumps(layers,separators=(",",":"),ensure_ascii=False)+"\n",encoding="utf-8")
     if not options.only_data:

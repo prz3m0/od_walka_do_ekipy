@@ -1,0 +1,19 @@
+{
+ "stargard":   {"name":"Stargard","teryt":"3214","size":"L"},
+ "kolobrzeg":  {"name":"Kołobrzeg","teryt":"3208","size":"M"},
+ "swinoujscie":{"name":"Świnoujście","teryt":"3263","size":"M"},
+ "szczecinek": {"name":"Szczecinek","teryt":"3215","size":"M"},
+ "police":     {"name":"Police","teryt":"3211","size":"M"},
+ "walcz":      {"name":"Wałcz","teryt":"3217","size":"M"},
+ "goleniow":   {"name":"Goleniów","teryt":"3204","size":"S"},
+ "gryfino":    {"name":"Gryfino","teryt":"3206","size":"S"},
+ "gryfice":    {"name":"Gryfice","teryt":"3205","size":"S"},
+ "choszczno":  {"name":"Choszczno","teryt":"3202","size":"S"},
+ "pyrzyce":    {"name":"Pyrzyce","teryt":"3212","size":"S"},
+ "mysliborz":  {"name":"Myślibórz","teryt":"3210","size":"S"},
+ "swidwin":    {"name":"Świdwin","teryt":"3216","size":"S"},
+ "slawno":     {"name":"Sławno","teryt":"3213","size":"S"},
+ "drawsko":    {"name":"Drawsko Pomorskie","teryt":"3203","size":"S"},
+ "lobez":      {"name":"Łobez","teryt":"3218","size":"S"},
+ "kamien":     {"name":"Kamień Pomorski","teryt":"3207","size":"S"}
+}

@@ -1,3 +1,21 @@
+Od Wałka do Ekipy 0.30 | Całe województwo i poziomy firmy
+WOJEWÓDZTWO: 20 miast na prawdziwych mapach BDOT10k (GUGiK): Białogard, Koszalin, Szczecin
+  oraz Stargard, Kołobrzeg, Świnoujście, Szczecinek, Police, Wałcz, Goleniów, Gryfino,
+  Gryfice, Choszczno, Pyrzyce, Myślibórz, Świdwin, Sławno, Drawsko Pomorskie, Łobez,
+  Kamień Pomorski. Większe miasta: więcej dzielnic, 2 hurtownie, trochę drożej i lepiej płacą.
+POZIOMY FIRMY (zakładka "Firma", pierwsza w Bazie): awans kosztuje reputację i gotówkę.
+  1 Jednoosobowa działalność: sam, malowanie i podłogi.
+  2 Mała ekipa (12 REP, 800 zł): pomocnik do każdej pracy, dostawczak, 1. kontrakt z hurtownią.
+  3 Firma remontowa (35 REP, 2500 zł): reszta sprzętu, wyjazd do innego miasta, kampanie.
+  4 Firma z filią (70 REP, 6000 zł): filia, automat zleceń, do 6 osób.
+  5 Sieć oddziałów (130 REP, 12000 zł): oddziały w województwie, budowy domów, do 12 osób.
+  6 Holding budowlany (220 REP, 25000 zł): tryb prezesa.
+REGION (Baza -> Ekspans. -> "Wybierz miasto" / "Województwo"): lista 20 miast, wybór drugiego
+  rynku, przejazdy i otwieranie oddziałów z podanym powodem, gdy coś jest zablokowane.
+GROŹNY RYWAL: w Szczecinie jedna firma od startu trzyma kilka dzielnic i goni Cię tam, gdzie
+  jesteś najsilniejszy. Bez kampanii przejmuje dzielnice. W innych miastach może się
+  pojawić później. Stare zapisy dostają poziom firmy wyliczony z tego, co już masz.
+
 Od Wałka do Ekipy 0.26 | Widać, czemu przycisk jest nieaktywny
 Przy szarych przyciskach (oddział, drugi rynek, filia, auto, zatrudnianie, automat)
 pojawia się powód, np. "Brakuje 7200 zł" albo "Potrzeba 5 zleceń (masz 3)".

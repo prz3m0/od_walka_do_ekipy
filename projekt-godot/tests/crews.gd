@@ -27,7 +27,7 @@ func run() -> void:
 	for i in range(5): s.hire()
 	ck(s.staffed() == 3,"level 3 firm hires up to 3")
 	s.firm_level = 6
-	ck(s.expansion_options() == [1,2],"second market can be any other city")
+	ck(s.expansion_options().size() == 19 and s.expansion_options().slice(0,2) == [1,2],"second market can be any other city")
 	ck(s.unlock_expansion(2) and s.expanded and s.expansion_city() == 2,"expansion to Szczecin")
 	var pick: Dictionary = JSON.parse_string(JSON.stringify(s.snapshot()))
 	var rp := S.new()
@@ -60,7 +60,7 @@ func run() -> void:
 	ck(s.staffed() == 6 and s.side_slots(6) == 1,"6 people in branch = 2 crews")
 	ck(s.visit_city(0) and s.van_level() == 1,"home van unchanged")
 	# Kolejny oddział i tryb prezesa.
-	ck(s.more_branch_options() == [2],"third city can become a branch")
+	ck(s.more_branch_options().size() == 18 and s.more_branch_options()[0] == 2,"third city can become a branch")
 	s.firm_level = 5
 	ck(not s.boss_unlocked(),"boss mode needs level 6")
 	s.firm_level = 6
