@@ -646,6 +646,10 @@ func dispatch(action: String, id := -1) -> void:
 		"help_open":
 			screen = "help"
 			help_page = -1
+		"about": screen = "about"
+		"open_link":
+			var links := [BRAND_FACEBOOK,BRAND_PLAY,BRAND_PRIVACY,"mailto:"+BRAND_EMAIL]
+			if id >= 0 and id < links.size() and not str(links[id]).is_empty(): OS.shell_open(str(links[id]))
 		"help_page": help_page = clampi(id,-1,HELP.size()-1)
 		"coach_reset":
 			coach_seen.clear()
@@ -987,6 +991,7 @@ func _draw() -> void:
 		"reset": draw_reset()
 		"region": draw_region()
 		"help": draw_help()
+		"about": draw_about()
 	draw_notices()
 	draw_coin_fx()
 	draw_coach()
@@ -1508,6 +1513,7 @@ func draw_city_picker() -> void:
 	eyebrow(24,161,"KARIERA  /  WYBÓR MIASTA")
 	strong(24,201,"Gdzie zaczynamy?",32)
 	txt(24,233,"Każde miasto ma własny zapis i własną firmę.",16,MUTED)
+	center(240,828,"Wosprout Games",12,MUTED)
 	var first := picker_page*CITY_PAGE_SIZE
 	var pages := ceili(float(Cities.PLAYABLE.size())/CITY_PAGE_SIZE)
 	for id in range(first,mini(first+CITY_PAGE_SIZE,Cities.PLAYABLE.size())):
@@ -1538,14 +1544,16 @@ func draw_company_input() -> void:
 	else: txt(24,524,"Nazwę możesz później zmienić w ustawieniach.",14,MUTED)
 
 func draw_shop() -> void:
-	box(Rect2(24,161,432,376),PANEL,19)
+	box(Rect2(24,161,432,437),PANEL,19)
 	eyebrow(44,197,"USTAWIENIA")
 	strong(44,236,"Opcje",32)
 	button(Rect2(44,263,392,49),"Pomoc: jak grać","help_open",-1,GOLD)
 	button(Rect2(44,324,392,49),"Wybierz miasto lub wznów inną firmę","profile",-1,MINT)
 	button(Rect2(44,385,392,49),"Zmień nazwę firmy","rename",-1,PANEL2)
-	button(Rect2(44,446,392,49),"Wróć na mapę","cancel",-1,PANEL2)
-	button(Rect2(24,562,432,50),"Zacznij od nowa w tym mieście","reset_prompt",-1,PANEL2)
+	button(Rect2(44,446,392,49),"O grze i kontakt","about",-1,PANEL2)
+	button(Rect2(44,507,392,49),"Wróć na mapę","cancel",-1,PANEL2)
+	button(Rect2(24,623,432,50),"Zacznij od nowa w tym mieście","reset_prompt",-1,PANEL2)
+	center(240,710,"© Wosprout Games · %s" % BRAND_EMAIL,13,MUTED)
 
 func draw_reset() -> void:
 	box(Rect2(24,161,432,319),PANEL,19)
@@ -2641,7 +2649,7 @@ func coach_level_key() -> String:
 	return ""
 
 func coach_next() -> String:
-	if not has_career or screen in ["profile","company_input","reset","help"]: return ""
+	if not has_career or screen in ["profile","company_input","reset","help","about"]: return ""
 	var city_calm: bool = screen == "city" and sheet_mode.is_empty()
 	var want: Array[String] = []
 	if not coach_skip:
@@ -2792,3 +2800,30 @@ func draw_help() -> void:
 	button(Rect2(44,736,120,46),"‹ Wstecz","help_page",help_page-1 if help_page > 0 else -1,PANEL2,false,14)
 	button(Rect2(180,736,120,46),"Lista","help_page",-1,PANEL2,false,14)
 	button(Rect2(316,736,120,46),"Dalej ›","help_page",help_page+1,MINT,help_page >= HELP.size()-1,14)
+
+# ---------------------------------------------------------------------------
+# Marka Wosprout Games: ekran "O grze i kontakt" w Opcjach.
+const BRAND_EMAIL := "wosproutgames@gmail.com"
+const BRAND_FACEBOOK := "" # TODO: adres strony na Facebooku (pusty = przycisk ukryty)
+const BRAND_PLAY := "https://play.google.com/store/apps/developer?id=Wosprout+Games"
+const BRAND_PRIVACY := "https://prz3m0.github.io/polityka-prywatnosci/"
+
+func draw_about() -> void:
+	box(Rect2(24,150,432,600),PANEL,19)
+	eyebrow(44,184,"O GRZE")
+	strong(44,222,"Od Wałka do Ekipy",28)
+	txt(44,252,"Gra studia Wosprout Games",16,GOLD)
+	var lines := wrap_words("Prosta gra o rozwijaniu firmy remontowej w miastach województwa zachodniopomorskiego. Mapy: BDOT10k, GUGiK. Masz pomysł albo znalazłeś błąd? Napisz do nas!",380,15)
+	for i in range(lines.size()): txt(44,286+i*22,lines[i],15,TEXT)
+	var y := 300.0+lines.size()*22.0
+	strong(44,y,"Kontakt: " + BRAND_EMAIL,15,MINT)
+	y += 22
+	button(Rect2(44,y,392,46),"Napisz e-mail","open_link",3,MINT,false,15)
+	y += 56
+	if not BRAND_FACEBOOK.is_empty():
+		button(Rect2(44,y,392,46),"Facebook: Wosprout Games","open_link",0,PANEL2,false,15)
+		y += 56
+	button(Rect2(44,y,392,46),"Nasze gry w Google Play","open_link",1,PANEL2,false,15)
+	y += 56
+	button(Rect2(44,y,392,46),"Polityka prywatności","open_link",2,PANEL2,false,15)
+	button(Rect2(44,688,392,46),"Wróć","shop",-1,GOLD,false,15)
