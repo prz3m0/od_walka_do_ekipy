@@ -1,3 +1,11 @@
+Zmiany po 0.32 (czekają na następną wersję)
+- Rywale łagodniej na starcie: do 5 zleceń 30% siły, do 11 zleceń 60%, potem pełna siła.
+- SAMOUCZEK etapami: karty z podświetleniem przy pierwszych krokach (mapa, oferty, budowa,
+  oddanie zlecenia, reputacja i dzielnice), potem przy nowych funkcjach (ekipa, Baza,
+  Ranking, Województwo, brak ofert, rywal zabrał zlecenie) i przy każdym awansie firmy.
+  "Pomiń samouczek" wyłącza kroki startowe. Opcje -> "Pomoc: jak grać": 9 stron opisu gry
+  i "Podpowiedzi od nowa". Starzy gracze nie dostają kart startowych ani minionych awansów.
+
 Od Wałka do Ekipy 0.32 | Mniej ofert, groźniejsi rywale (kod wersji 33)
 OFERTY: każda wykupiona dzielnica co turę (64 s) daje ofertę z szansą 55%. Przy jednej
   dzielnicy mniej więcej co trzecia tura jest pusta ("Teraz brak zleceń. Nowe za X s.").

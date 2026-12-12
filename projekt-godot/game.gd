@@ -152,6 +152,8 @@ func _ready() -> void:
 	qa = "--qa-shot" in OS.get_cmdline_user_args() or "--qa-input" in OS.get_cmdline_user_args()
 	setup_name_field()
 	update_layout()
+	coach_on = not qa and get_tree().get_script() == null and OS.get_environment("WALEK_TEST_LEVEL").is_empty()
+	coach_load()
 	if not qa:
 		load_game()
 		shop.restore_debug()
@@ -272,6 +274,8 @@ func enter_career(next: RefCounted) -> void:
 	sheet_mode = ""
 	sheet_progress = 0
 	close_company_input()
+	coach_key = ""
+	if coach_on: coach_init_career()
 
 func open_picker() -> void:
 	picker_page = floori(float(state.home_city)/CITY_PAGE_SIZE) if has_career else 0
@@ -307,6 +311,14 @@ func _notification(what: int) -> void:
 		paused_at = 0.0
 		if state.tick_branches(false): save_game()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
+		if not coach_key.is_empty():
+			coach_seen[coach_key] = true
+			coach_key = ""
+			coach_save()
+			return
+		if screen == "help" and help_page >= 0:
+			help_page = -1
+			return
 		if screen == "company_input":
 			if company_edit.has_focus():
 				company_edit.release_focus()
@@ -326,6 +338,7 @@ func say(msg: String) -> void:
 	toast_t = 2.7
 
 func _process(delta: float) -> void:
+	coach_update()
 	update_layout()
 	sheet_progress = move_toward(sheet_progress,0.0 if sheet_mode.is_empty() else 1.0,delta*7.5)
 	elapsed += delta
@@ -630,6 +643,16 @@ func dispatch(action: String, id := -1) -> void:
 			business_action(action,id)
 		"tools": screen = "tools"
 		"shop": screen = "shop"
+		"help_open":
+			screen = "help"
+			help_page = -1
+		"help_page": help_page = clampi(id,-1,HELP.size()-1)
+		"coach_reset":
+			coach_seen.clear()
+			coach_skip = false
+			coach_init_career()
+			coach_save()
+			say("Podpowiedzi pokażą się znowu.")
 		"map_credits": screen = "map_credits"
 		"region":
 			region_page = 0
@@ -801,6 +824,13 @@ func map_press_valid(p: Vector2) -> bool:
 
 func _input(event: InputEvent) -> void:
 	var inv := get_global_transform_with_canvas().affine_inverse()
+	if not coach_key.is_empty() and (event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouseButton or event is InputEventMouseMotion):
+		if (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)) and event.pressed:
+			coach_tap(inv*event.position)
+		touches.clear()
+		mouse_map = false
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch:
 		var p: Vector2 = inv * event.position
 		if event.pressed:
@@ -926,6 +956,7 @@ func _draw() -> void:
 		if branch_toast_t > 0:
 			notice_box(Rect2(136,146 if toast_t > 0 and sheet_mode.is_empty() else 96,cw,44),branch_toast,Color("#153f42f5"),MINT)
 		draw_coin_fx()
+		draw_coach()
 		return
 	# v0.24: tło na cały ekran telefonu (bez szarych pasów).
 	draw_rect(Rect2(-position,get_viewport_rect().size.max(SCREEN)),Color("#0e1a26"))
@@ -955,8 +986,10 @@ func _draw() -> void:
 		"shop": draw_shop()
 		"reset": draw_reset()
 		"region": draw_region()
+		"help": draw_help()
 	draw_notices()
 	draw_coin_fx()
+	draw_coach()
 
 func draw_notices() -> void:
 	# v0.24: komunikaty idą w wolne pasy nad i pod ekranem gry. Gdy pasów nie ma
@@ -1505,13 +1538,14 @@ func draw_company_input() -> void:
 	else: txt(24,524,"Nazwę możesz później zmienić w ustawieniach.",14,MUTED)
 
 func draw_shop() -> void:
-	box(Rect2(24,161,432,315),PANEL,19)
+	box(Rect2(24,161,432,376),PANEL,19)
 	eyebrow(44,197,"USTAWIENIA")
 	strong(44,236,"Opcje",32)
-	button(Rect2(44,263,392,49),"Wybierz miasto lub wznów inną firmę","profile",-1,MINT)
-	button(Rect2(44,324,392,49),"Zmień nazwę firmy","rename",-1,PANEL2)
-	button(Rect2(44,385,392,49),"Wróć na mapę","cancel",-1,PANEL2)
-	button(Rect2(24,501,432,50),"Zacznij od nowa w tym mieście","reset_prompt",-1,PANEL2)
+	button(Rect2(44,263,392,49),"Pomoc: jak grać","help_open",-1,GOLD)
+	button(Rect2(44,324,392,49),"Wybierz miasto lub wznów inną firmę","profile",-1,MINT)
+	button(Rect2(44,385,392,49),"Zmień nazwę firmy","rename",-1,PANEL2)
+	button(Rect2(44,446,392,49),"Wróć na mapę","cancel",-1,PANEL2)
+	button(Rect2(24,562,432,50),"Zacznij od nowa w tym mieście","reset_prompt",-1,PANEL2)
 
 func draw_reset() -> void:
 	box(Rect2(24,161,432,319),PANEL,19)
@@ -2567,3 +2601,194 @@ func tool_row(y: float, name: String, reason: String, action: String, id: int, c
 	if own: label = "Poziom maks." if not verb.is_empty() else "Kupiono"
 	elif locked: label = "Zablokowane"
 	button(Rect2(315,y+12,129,52),label,action,id,GOLD,own or locked or not state.can_spend(cost),12)
+
+# ---------------------------------------------------------------------------
+# v0.33: samouczek. Karty z podświetleniem pokazują się raz, w chwili gdy
+# gracz pierwszy raz trafia na daną funkcję. Pełny opis gry: Opcje -> Pomoc.
+const COACH_FILE = "user://crew_tutorial.json"
+const START_COACH := ["map","board","detail","play","invoice","after_first"]
+var coach_on := true
+var coach_key := ""
+var coach_seen: Dictionary = {}
+var coach_skip := false
+var coach_hits: Array = []
+var help_page := -1
+
+func coach_load() -> void:
+	var d := read_data(COACH_FILE)
+	coach_seen = d.get("seen",{}) if d.get("seen",{}) is Dictionary else {}
+	coach_skip = bool(d.get("skip",false))
+
+func coach_save() -> void:
+	if qa or not coach_on: return
+	write_data(COACH_FILE,{"seen":coach_seen,"skip":coach_skip})
+
+# Gracze z wcześniejszych wersji nie dostają kart startowych ani awansów,
+# które już mają za sobą.
+func coach_init_career() -> void:
+	var key := "init_%d" % state.home_city
+	if coach_seen.has(key): return
+	coach_seen[key] = true
+	for n in range(2,state.firm_level+1): coach_seen["lv%d_%d" % [n,state.home_city]] = true
+	if state.jobs_done > 0:
+		for k in START_COACH: coach_seen[k] = true
+	coach_save()
+
+func coach_level_key() -> String:
+	for n in range(2,state.firm_level+1):
+		var key := "lv%d_%d" % [n,state.home_city]
+		if not coach_seen.has(key): return key
+	return ""
+
+func coach_next() -> String:
+	if not has_career or screen in ["profile","company_input","reset","help"]: return ""
+	var city_calm: bool = screen == "city" and sheet_mode.is_empty()
+	var want: Array[String] = []
+	if not coach_skip:
+		if city_calm and state.jobs_done == 0 and not state.active: want.append("map")
+		if screen == "city" and sheet_mode == "board" and sheet_progress >= 1.0 and state.jobs_done == 0: want.append("board")
+		if screen == "city" and sheet_mode == "detail" and sheet_progress >= 1.0 and state.jobs_done == 0 and not state.active: want.append("detail")
+		if screen == "play" and state.jobs_done == 0 and not state.ready_to_invoice(): want.append("play")
+		if screen == "play" and state.jobs_done == 0 and state.ready_to_invoice(): want.append("invoice")
+		if city_calm and state.jobs_done >= 1 and not state.active: want.append("after_first")
+	if screen == "play" and state.helper and not state.ready_to_invoice(): want.append("helper")
+	if screen == "base": want.append("base")
+	if screen == "rank": want.append("rank")
+	if screen == "region": want.append("region")
+	if screen == "city" and sheet_mode == "board" and sheet_progress >= 1.0 and state.jobs_done >= 2 and state.offers().is_empty(): want.append("empty")
+	if city_calm and not state.rival_taken.is_empty(): want.append("rival")
+	if (city_calm or screen == "base") and state.jobs_done > 0:
+		var lv := coach_level_key()
+		if not lv.is_empty(): want.append(lv)
+	for k in want:
+		if not coach_seen.has(k): return k
+	return ""
+
+func coach_update() -> void:
+	if not coach_on or qa: return
+	if coach_key.is_empty(): coach_key = coach_next()
+
+func coach_text(key: String) -> Array:
+	match key:
+		"map": return ["Witaj w firmie!","To mapa Twojego miasta. Pinezki z kwotą to zlecenia od klientów. Dotknij „Oferty” na dole, żeby zobaczyć listę."]
+		"board": return ["Rynek zleceń","Tu są wszystkie oferty. Dotknij zlecenia: zobaczysz przychód, koszt materiałów i zarobek. Oferty znikają po chwili, a nowe przychodzą co turę (ok. 1 min)."]
+		"detail": return ["Szczegóły zlecenia","Na górze przychód, niżej koszty. Przycisk na dole przyjmuje zlecenie: płacisz za materiały i jedziesz na budowę."]
+		"play": return ["Budowa","Dotknij zadania na liście: pójdziesz tam i zaczniesz pracę. Zadania w tym samym pokoju idą po kolei. Dotknięcie podłogi tylko przesuwa postać."]
+		"invoice": return ["Wszystko gotowe!","Oddaj zlecenie klientowi i odbierz pieniądze. Dobra robota podnosi reputację w tej dzielnicy."]
+		"after_first": return ["Reputacja i dzielnice","Każde zlecenie daje reputację (REP). Szare dzielnice wykupisz w Bazie albo dotykając nazwy na mapie. Każda dzielnica to więcej ofert. Pełny opis gry znajdziesz w Opcje → Pomoc."]
+		"helper": return ["Twoja ekipa","„Zleć”: ekipa robi zadanie sama, a Ty możesz robić inne. „Pomóż”: robicie razem, szybciej. Każda osoba w ekipie przyspiesza pracę."]
+		"base": return ["Baza firmy","Zakładki: Firma (awans i poziomy), Ekipa (ludzie i szkolenia), Garaż (auto), Hurtownia (tańsze materiały), Ekspansja (inne miasta), Dzielnice i Finanse."]
+		"rank": return ["Ranking i rywale","Tu widać reputację Twojej firmy i rywali w każdej dzielnicy. Silniejszy rywal częściej zabiera zlecenia. Kampania obniża jego reputację."]
+		"region": return ["Województwo","Lista 20 miast. Możesz wybrać drugi rynek, jechać tam do pracy albo otworzyć oddział. Szary przycisk mówi, czego jeszcze brakuje."]
+		"empty": return ["Brak zleceń","To normalne: przy małej liczbie dzielnic czasem nic nie ma. Poczekaj na nową turę albo wykup kolejną dzielnicę, żeby ofert było więcej."]
+		"rival": return ["Rywal zabrał zlecenie","Konkurencja też walczy o klientów. Pinezka „Zabrał” pokazuje, gdzie. Przyjmuj oferty szybko i buduj reputację, a rywale będą zabierać rzadziej."]
+	if key.begins_with("lv"):
+		var n := int(key.substr(2).get_slice("_",0))
+		var perks := ""
+		for p in State.LV_PERKS[clampi(n,1,State.LV_MAX)]: perks += ("" if perks.is_empty() else " · ") + str(p)
+		return ["Nowe! Poziom %d: %s" % [n,State.LV_NAMES[clampi(n,1,State.LV_MAX)]],"Odblokowane: %s. Szczegóły w Bazie i w Opcje → Pomoc." % perks]
+	return ["",""]
+
+func coach_target(key: String) -> Rect2:
+	var w := map_view.size.x
+	var h := map_view.size.y
+	var segment := (w-48)/4.0
+	match key:
+		"map", "empty": return Rect2(24+segment,h-85,segment,62)
+		"board", "detail": return sheet_area
+		"play", "helper":
+			var n: int = state.progress.size()
+			var stride := 31 if n > 4 else 46
+			return Rect2(24,600,432,stride*n)
+		"invoice": return Rect2(24,669,432,65)
+		"after_first": return Rect2(24,h-85,segment,62)
+		"base": return Rect2(24,211,432,42)
+		"rival": return Rect2(18,96,92,42)
+	return Rect2()
+
+func draw_coach() -> void:
+	coach_hits.clear()
+	if coach_key.is_empty(): return
+	var area := Rect2(-position,get_viewport_rect().size.max(SCREEN)) if screen != "city" else Rect2(Vector2.ZERO,map_view.size)
+	var target := coach_target(coach_key)
+	var dim := Color(0,0,0,.58)
+	if target.has_area():
+		var t := target.grow(6)
+		draw_rect(Rect2(area.position,Vector2(area.size.x,t.position.y-area.position.y)),dim)
+		draw_rect(Rect2(Vector2(area.position.x,t.end.y),Vector2(area.size.x,area.end.y-t.end.y)),dim)
+		draw_rect(Rect2(Vector2(area.position.x,t.position.y),Vector2(t.position.x-area.position.x,t.size.y)),dim)
+		draw_rect(Rect2(Vector2(t.end.x,t.position.y),Vector2(area.end.x-t.end.x,t.size.y)),dim)
+		box(t,Color.TRANSPARENT,12,GOLD,3)
+	else:
+		draw_rect(area,dim)
+	var texts := coach_text(coach_key)
+	var x := 24.0 if screen != "city" else 16.0
+	var cw := (432.0 if screen != "city" else map_view.size.x-32.0)
+	var lines := wrap_words(str(texts[1]),cw-40,15)
+	var ch := 70.0+lines.size()*21.0+56.0
+	var bottom_space := (area.end.y if screen != "city" else map_view.size.y)
+	var y := 96.0
+	if not target.has_area() or target.get_center().y < bottom_space*.5:
+		y = minf(bottom_space-ch-20.0,maxf(target.end.y+18.0,96.0)) if target.has_area() else (bottom_space-ch)*.5
+	else:
+		y = maxf(96.0 if screen == "city" else 140.0,target.position.y-ch-18.0)
+	var card := Rect2(x,y,cw,ch)
+	box(card,Color("#14273af8"),18,GOLD,2)
+	eyebrow(x+20,y+28,"SAMOUCZEK" if coach_key in START_COACH else "PODPOWIEDŹ")
+	strong(x+20,y+56,str(texts[0]),20)
+	for i in range(lines.size()): txt(x+20,y+82+i*21,lines[i],15,TEXT)
+	var by := y+ch-52
+	var ok := Rect2(x+cw-150,by,130,40)
+	button(ok,"Rozumiem","coach_ok",-1,GOLD,false,15)
+	coach_hits.append([ok,"ok"])
+	if coach_key in START_COACH:
+		var skip := Rect2(x+20,by,170,40)
+		button(skip,"Pomiń samouczek","coach_skip",-1,PANEL2,false,13)
+		coach_hits.append([skip,"skip"])
+	# Karta zasłania resztę: przyciski gry pod nią nie działają.
+	hits.clear()
+
+func coach_tap(p: Vector2) -> void:
+	for h in coach_hits:
+		if h[0].has_point(p):
+			play(sfx_click)
+			if h[1] == "skip":
+				coach_skip = true
+				for k in START_COACH: coach_seen[k] = true
+			coach_seen[coach_key] = true
+			coach_key = ""
+			coach_save()
+			queue_redraw()
+			return
+
+# ---------------------------------------------------------------------------
+# Pomoc: opis wszystkich funkcji gry (Opcje -> Pomoc).
+const HELP := [
+	["Zlecenia i mapa","Pinezki z kwotą na mapie to zlecenia. Listę otwiera „Oferty”. Każda oferta pokazuje przychód, koszt materiałów, dojazd i zarobek. Nowe oferty przychodzą co turę (ok. 1 min), a stare znikają. Im więcej masz dzielnic, tym więcej ofert. Czasem przez chwilę nie ma nic: wtedy czekaj albo wykup kolejną dzielnicę. Fioletowe „Z polecenia” to zlecenia od zadowolonych klientów."],
+	["Praca na budowie","Dotknij zadania, żeby pójść i pracować. Zadania w jednym pokoju idą po kolei, w różnych pokojach można równolegle. Gdy wszystko ma 100%, oddaj zlecenie klientowi i odbierz zapłatę. Lepsze narzędzia ze sklepu przyspieszają pracę."],
+	["Ekipa i pracownicy","Od poziomu 2 zatrudnisz pomocnika w Bazie (Ekipa). „Zleć”: ekipa robi zadanie sama. „Pomóż”: robicie razem, szybciej. Każda kolejna osoba przyspiesza ekipę o 35%. Zestaw do malowania pozwala ekipie malować samodzielnie. Szkolenia podnoszą tempo i jakość. Ekipę możesz też wysłać na całe zlecenie bez Ciebie."],
+	["Reputacja i dzielnice","Każde zlecenie daje reputację (REP) w firmie i w dzielnicy. Wysoka reputacja w dzielnicy daje polecenia i lepsze oferty. Szare dzielnice wykupisz w Bazie (Dzielnice) albo dotykając nazwy na mapie. Niektóre wymagają sprzętu albo wyszkolonej ekipy."],
+	["Rywale i kampanie","Każde miasto ma firmy rywali. Rywal może zabrać ofertę z tablicy, częściej tam, gdzie ma więcej reputacji niż Ty. Widać to w komunikacie i na mapie („Zabrał”). W Rankingu sprawdzisz siłę rywali. Od poziomu 3 możesz prowadzić kampanie, które obniżają ich reputację. Groźny rywal goni Cię tam, gdzie jesteś najsilniejszy."],
+	["Sprzęt, auto, hurtownia","Sklep: narzędzia odblokowują nowe roboty (podłogi, płytki, dachy, budowy) i przyspieszają pracę. Garaż: dostawczak skraca dojazdy i przyspiesza ekipę. Hurtownia daje rabat na materiały, a wyższe poziomy wymagają więcej ludzi w firmie."],
+	["Poziomy firmy","W Bazie, zakładka „Firma”, awansujesz za reputację i gotówkę. 1: pracujesz sam. 2: pomocnik, auto, hurtownia. 3: reszta sprzętu, wyjazdy, kampanie, do 3 osób. 4: filia, automat zleceń, do 6 osób. 5: oddziały w województwie, budowy domów, druga i trzecia ekipa. 6: tryb prezesa."],
+	["Finanse","Zakładka „Finanse” w Bazie pokazuje przychody, koszty i wynik tygodnia. Pracownicy dostają pensje co tydzień. Gdy brakuje pieniędzy, bank daje debet spłacany w ratach. Pilnuj, żeby zlecenia dawały zysk po kosztach."],
+	["Województwo i oddziały","Od poziomu 3 możesz pracować w innym mieście (Baza → Ekspansja → Województwo). Od poziomu 4 otworzysz filię, a od poziomu 5 kolejne oddziały. Ekipy w oddziałach pracują same, a automat zleceń bierze dla nich oferty. Na poziomie 6 tryb prezesa: siedziba pracuje samymi ekipami."],
+]
+
+func draw_help() -> void:
+	box(Rect2(24,150,432,650),PANEL,19)
+	eyebrow(44,184,"POMOC")
+	if help_page < 0:
+		strong(44,220,"Jak grać",30)
+		for i in range(HELP.size()):
+			button(Rect2(44,240+i*54,392,46),str(HELP[i][0]),"help_page",i,PANEL2,false,15)
+		button(Rect2(44,736,190,46),"Podpowiedzi od nowa","coach_reset",-1,PANEL2,false,13)
+		button(Rect2(246,736,190,46),"Wróć","cancel",-1,MINT,false,15)
+		return
+	var page: Array = HELP[clampi(help_page,0,HELP.size()-1)]
+	strong(44,220,str(page[0]),26)
+	var lines := wrap_words(str(page[1]),380,16)
+	for i in range(lines.size()): txt(44,258+i*24,lines[i],16,TEXT)
+	button(Rect2(44,736,120,46),"‹ Wstecz","help_page",help_page-1 if help_page > 0 else -1,PANEL2,false,14)
+	button(Rect2(180,736,120,46),"Lista","help_page",-1,PANEL2,false,14)
+	button(Rect2(316,736,120,46),"Dalej ›","help_page",help_page+1,MINT,help_page >= HELP.size()-1,14)
