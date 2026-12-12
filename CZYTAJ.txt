@@ -10,6 +10,8 @@ Zmiany po 0.32 (czekają na następną wersję)
 - POPRAWKI: w Szczecinie dzielnice znowu da się wykupić (pinezka dzielnicy myliła się
   ze zleceniem i pokazywała "pracę wygasłą"). Druga/trzecia ekipa: jej robota jest na mapie
   ("EKIPA 2 · 42s"), na liście ofert ("W TOKU") i w liczniku "W toku: N roboty".
+- HURTOWNIA: zmiana hurtowni pokazuje "Uwaga: zerwiesz kontrakt z X" i wymaga drugiego
+  dotknięcia ("Tak, zmień hurtownię"). Kontrakt jest jeden na miasto, jak dotąd.
   Logo Wosprout Games: plansza 1,8 s przy uruchomieniu (dotknięcie pomija) i w "O grze".
 
 Od Wałka do Ekipy 0.32 | Mniej ofert, groźniejsi rywale (kod wersji 33)

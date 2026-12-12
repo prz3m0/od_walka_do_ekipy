@@ -450,6 +450,7 @@ func offer_sheet_is_current(id: int) -> bool:
 	return sheet_wave == state.market_cycle() and not state.is_referral(id)
 
 func dispatch(action: String, id := -1) -> void:
+	if action != "wholesale": pending_wholesale = -1
 	match action:
 		"start":
 			if sheet_mode == "detail" and not offer_sheet_is_current(id):
@@ -639,13 +640,24 @@ func dispatch(action: String, id := -1) -> void:
 		"base":
 			base_tab = 6
 			screen = "base"
-		"base_tab": base_tab = clampi(id,0,6)
+		"base_tab":
+			base_tab = clampi(id,0,6)
+			pending_wholesale = -1
 		"level_up":
 			if state.level_up():
 				save_game()
 				coin_burst(500)
 				say("Awans! Firma ma poziom %d: %s." % [state.firm_level,State.LV_NAMES[state.firm_level]])
-		"van", "van_upgrade", "wholesale", "expansion", "branch", "visit":
+		"wholesale":
+			# Zmiana hurtowni zrywa obecny kontrakt: najpierw pytamy o potwierdzenie.
+			var sup := id / 10
+			if state.wholesale > 0 and sup != state.supplier and pending_wholesale != id:
+				pending_wholesale = id
+				say("Dotknij jeszcze raz, by zerwać kontrakt z %s." % String(state.supplier_list()[state.supplier].name))
+				return
+			pending_wholesale = -1
+			business_action(action,id)
+		"van", "van_upgrade", "expansion", "branch", "visit":
 			business_action(action,id)
 		"tools": screen = "tools"
 		"shop": screen = "shop"
@@ -2393,6 +2405,12 @@ func draw_garage() -> void:
 		txt(43,405,"Dojazd przed otwarciem filii też jest tańszy." if not state.away() else "Bez opłaty za lokalny dowóz.",15,MUTED)
 		button(Rect2(43,448,394,48),"Najwyższy poziom","",-1,PANEL2,true,16)
 
+var pending_wholesale := -1
+
+func switch_warning() -> String:
+	var old: Dictionary = state.supplier_list()[state.supplier]
+	return "Uwaga: zerwiesz kontrakt z %s (poz. %d, −%d%%)." % [String(old.name),state.wholesale,state.wholesale_rate()]
+
 func draw_suppliers() -> void:
 	var list: Array = state.supplier_list()
 	if list.size() > 2:
@@ -2419,8 +2437,9 @@ func draw_suppliers() -> void:
 		txt(41,y+116,need,13,MUTED)
 		var block: String = state.wholesale_block(next,sup)
 		if not block.is_empty(): txt(41,y+138,block,12,GOLD)
-		elif not mine and state.wholesale > 0: txt(41,y+138,"Zmiana hurtowni zastąpi obecny kontrakt.",12,GOLD)
+		elif not mine and state.wholesale > 0: txt(41,y+138,switch_warning(),12,GOLD)
 		var label := ("Podpisz" if next == 1 else "Lepszy kontrakt") + " · %d zł" % int(info.fees[next])
+		if pending_wholesale == sup*10+next: label = "Tak, zmień hurtownię · %d zł" % int(info.fees[next])
 		button(Rect2(41,y+h-62,398,44),label,"wholesale",sup*10+next,GOLD,not block.is_empty(),15)
 	if list.size() == 1:
 		txt(41,266+300,"W małym mieście jest jedna hurtownia.",14,MUTED)
@@ -2447,8 +2466,10 @@ func draw_suppliers_compact(list: Array) -> void:
 		if State.WHOLESALE_STAFF[next] > 0: need += " · %d os." % State.WHOLESALE_STAFF[next]
 		var block: String = state.wholesale_block(next,sup)
 		if not block.is_empty(): need += "  ·  " + block
-		txt(41,y+87,need,11,GOLD if not block.is_empty() else MUTED)
+		elif not mine and state.wholesale > 0: need = switch_warning()
+		txt(41,y+87,need,11,GOLD if not block.is_empty() or (not mine and state.wholesale > 0) else MUTED)
 		var label := ("Podpisz" if next == 1 else "Lepszy kontrakt") + " · %d zł" % int(info.fees[next])
+		if pending_wholesale == sup*10+next: label = "Tak, zmień hurtownię · %d zł" % int(info.fees[next])
 		button(Rect2(41,y+97,398,36),label,"wholesale",sup*10+next,GOLD,not block.is_empty(),14)
 
 func draw_expansion() -> void:
