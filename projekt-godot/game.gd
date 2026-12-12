@@ -154,6 +154,7 @@ func _ready() -> void:
 	update_layout()
 	coach_on = not qa and get_tree().get_script() == null and OS.get_environment("WALEK_TEST_LEVEL").is_empty()
 	coach_load()
+	if coach_on: splash_t = 1.8
 	if not qa:
 		load_game()
 		shop.restore_debug()
@@ -338,6 +339,10 @@ func say(msg: String) -> void:
 	toast_t = 2.7
 
 func _process(delta: float) -> void:
+	if splash_t > 0.0:
+		splash_t = maxf(0.0,splash_t-delta)
+		queue_redraw()
+		return
 	coach_update()
 	update_layout()
 	sheet_progress = move_toward(sheet_progress,0.0 if sheet_mode.is_empty() else 1.0,delta*7.5)
@@ -828,6 +833,10 @@ func map_press_valid(p: Vector2) -> bool:
 
 func _input(event: InputEvent) -> void:
 	var inv := get_global_transform_with_canvas().affine_inverse()
+	if splash_t > 0.0:
+		if (event is InputEventScreenTouch or event is InputEventMouseButton) and event.pressed: splash_t = 0.0
+		get_viewport().set_input_as_handled()
+		return
 	if not coach_key.is_empty() and (event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouseButton or event is InputEventMouseMotion):
 		if (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)) and event.pressed:
 			coach_tap(inv*event.position)
@@ -950,6 +959,9 @@ func roller(p: Vector2, color := GOLD, scale_factor := 1.0) -> void:
 
 func _draw() -> void:
 	hits.clear()
+	if splash_t > 0.0:
+		draw_splash()
+		return
 	sheet_area = Rect2()
 	if screen == "city":
 		draw_city()
@@ -2804,12 +2816,25 @@ func draw_help() -> void:
 # ---------------------------------------------------------------------------
 # Marka Wosprout Games: ekran "O grze i kontakt" w Opcjach.
 const BRAND_EMAIL := "wosproutgames@gmail.com"
+const BRAND_LOGO = preload("res://art/wosprout_logo.webp")
+var splash_t := 0.0
+
+# Krótka plansza z logo przy uruchomieniu (dotknięcie ją pomija).
+func draw_splash() -> void:
+	var area := Rect2(-position,get_viewport_rect().size.max(SCREEN))
+	draw_rect(area,Color("#001119"))
+	var a := clampf(minf(splash_t/0.35,1.0),0.0,1.0)
+	var size := 300.0
+	draw_texture_rect(BRAND_LOGO,Rect2(Vector2(240-size*.5,400-size*.5),Vector2(size,size)),false,Color(1,1,1,a))
+	center(240,620,"przedstawia",15,Color(MUTED.r,MUTED.g,MUTED.b,a))
+	center_bold(240,660,"Od Wałka do Ekipy",26,Color(1,1,1,a))
 const BRAND_FACEBOOK := "" # TODO: adres strony na Facebooku (pusty = przycisk ukryty)
 const BRAND_PLAY := "https://play.google.com/store/apps/developer?id=Wosprout+Games"
 const BRAND_PRIVACY := "https://prz3m0.github.io/polityka-prywatnosci/"
 
 func draw_about() -> void:
 	box(Rect2(24,150,432,600),PANEL,19)
+	draw_texture_rect(BRAND_LOGO,Rect2(344,160,96,96),false)
 	eyebrow(44,184,"O GRZE")
 	strong(44,222,"Od Wałka do Ekipy",28)
 	txt(44,252,"Gra studia Wosprout Games",16,GOLD)
