@@ -1,3 +1,10 @@
+Od Wałka do Ekipy 0.31 | Każdy pracownik się liczy (kod wersji 32)
+EKIPA: każda kolejna osoba w głównej ekipie przyspiesza pracę o 35% (2 os. x1,35, 3 os. x1,70,
+  6 os. x2,75): gdy ekipa pracuje sama ("Zleć"), razem z Tobą ("Pomóż") i po wysłaniu.
+  Tempo widać w Bazie ("Ekipy: główna 3 os. (tempo x1.70)") i nad listą zadań na budowie.
+POMÓŻ: przy malowaniu i innych pracach ręcznych pomocnik zawsze może pracować z Tobą.
+  Przy zadaniu są teraz dwa przyciski: "Zleć" (ekipa sama) i "Pomóż" (idziesz i robicie razem).
+
 Od Wałka do Ekipy 0.30 | Całe województwo i poziomy firmy
 WOJEWÓDZTWO: 20 miast na prawdziwych mapach BDOT10k (GUGiK): Białogard, Koszalin, Szczecin
   oraz Stargard, Kołobrzeg, Świnoujście, Szczecinek, Police, Wałcz, Goleniów, Gryfino,

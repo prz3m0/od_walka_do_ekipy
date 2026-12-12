@@ -513,7 +513,7 @@ func send_crew() -> bool:
 		seconds += (1.0-progress[i])*float(task[2])*WORK_TIME_SCALE / (.8*tool_speed(task_tool(i)))
 	seconds *= float(VAN_CREW_FACTORS[van_level()])
 	seconds *= event_slow(int(original_details.get("trade",0)))/crew_speed()
-	crew_until = market_time + maxf(4.0*WORK_TIME_SCALE,seconds/(1.0+.35*(main_crew_size()-1)))
+	crew_until = market_time + maxf(4.0*WORK_TIME_SCALE,seconds/crew_size_factor())
 	branch_events.append("%s: ekipa zaczęła zlecenie" % Cities.name_for(city_id))
 	return true
 
@@ -873,6 +873,9 @@ func crew_can_work() -> bool:
 func can_team_up(i: int) -> bool:
 	if not active or not helper or i < 0 or i >= progress.size(): return false
 	var tool := task_tool(i)
+	# v0.31: przy malowaniu i innych pracach ręcznych pomocnik zawsze może
+	# dołączyć do Ciebie (pracujecie razem Twoim sprzętem).
+	if tool <= 0: return true
 	if tool == 3: return tool in gear
 	return tool in [1,2,4,5,6] and tool in gear
 
@@ -1503,14 +1506,14 @@ func step(dt: float, player: int, crew: int) -> void:
 	if p:
 		var rate := tool_speed(task_tool(player))/slow
 		if h and player == crew:
-			rate *= [1.55,1.55,1.70,1.85,2.00][clampi(maxi(crew_kit,tool_level(7)),0,4)]
+			rate *= [1.55,1.55,1.70,1.85,2.00][clampi(maxi(crew_kit,tool_level(7)),0,4)] + CREW_EXTRA*(main_crew_size()-1)
 		progress[player] = minf(1.0, progress[player] + dt * rate / (float(original_details.tasks[player][2])*WORK_TIME_SCALE))
 	if h and (not p or crew != player):
 		var tool := task_tool(crew)
 		var rate := .8*tool_speed(tool)
 		if tool <= 0 and crew_kit >= 2: rate = [0.8,0.8,1.15,1.35,1.55][crew_kit]
 		elif tool > 0 and tool_level(7) >= 2: rate *= [1.0,1.0,1.25,1.40,1.55][tool_level(7)]
-		rate *= crew_speed()/slow
+		rate *= crew_speed()*crew_size_factor()/slow
 		progress[crew] = minf(1.0, progress[crew] + dt * rate / (float(original_details.tasks[crew][2])*WORK_TIME_SCALE))
 
 func ready_to_invoice() -> bool:
@@ -2089,6 +2092,12 @@ func side_slots(people: int) -> int:
 
 func main_crew_size() -> int:
 	return maxi(1,staffed()-SIDE_CREW_SIZE*side_slots(staffed()))
+
+# v0.31: każda kolejna osoba w głównej ekipie przyspiesza jej pracę na budowie
+# (samodzielną, wspólną z Tobą i wysłaną bez Ciebie), nie tylko przy wysyłce.
+const CREW_EXTRA := 0.35
+func crew_size_factor() -> float:
+	return 1.0 + CREW_EXTRA*(main_crew_size()-1)
 
 func side_busy_in(c: int) -> int:
 	var n := 0

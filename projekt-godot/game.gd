@@ -419,6 +419,12 @@ func assign(i: int) -> void:
 	crew_task = i
 	say("Pracujecie razem. Robota pójdzie szybciej." if together and state.can_team_up(i) else "Pomocnik przejął zadanie.")
 
+func help_task(i: int) -> void:
+	if not state.available(i) or not state.can_team_up(i): return
+	select_task(i)
+	crew_task = i
+	say("Pracujecie razem (ekipa %d os.). Robota pójdzie szybciej." % state.main_crew_size())
+
 func offer_sheet_is_current(id: int) -> bool:
 	if sheet_referral_key >= 0.0:
 		return sheet_referral_key == state.referral_key(id)
@@ -531,6 +537,7 @@ func dispatch(action: String, id := -1) -> void:
 				save_game()
 		"task": select_task(id)
 		"assign": assign(id)
+		"help": help_task(id)
 		"invoice":
 			if not state.ready_to_invoice(): return
 			finished_name = state.details(state.job).name
@@ -1085,7 +1092,8 @@ func draw_play() -> void:
 		draw_arc(destination,8,0,TAU,20,Color("#fff5ccaa"),2,true)
 	if state.helper:
 		var helper_busy: bool = crew_task >= 0 and not state.shared_tool_busy(working,crew_task)
-		person(worker,MINT,helper_busy,"P")
+		var crew_n: int = state.main_crew_size()
+		person(worker,MINT,helper_busy,"P" if crew_n <= 1 else "P×%d" % crew_n)
 		if helper_busy and worker.distance_to(STATIONS[int(j.tasks[crew_task][1])]) < 40: work_tool(worker,crew_task,MINT)
 	person(pos,GOLD,working >= 0,"TY")
 	if working >= 0: work_tool(pos,working,GOLD)
@@ -1097,8 +1105,9 @@ func draw_play() -> void:
 		if state.handoff_possible():
 			button(Rect2(24,786,432,38),"Oddaj pracę ekipie i wróć na mapę","handoff",-1,MINT,false,15)
 		var hint := "Dotknij zadania, by zacząć, lub podłogi, by iść."
-		if state.crew_can_work(): hint = "„Zleć”: samodzielna praca. „Pomóż”: robicie razem."
-		elif state.helper: hint = "Zacznij trudną pracę, żeby poprosić pomocnika o wsparcie."
+		if state.helper:
+			hint = "„Zleć”: ekipa sama. „Pomóż”: razem z Tobą."
+			if state.main_crew_size() > 1: hint = "Ekipa %d os. ×%.2f · „Zleć”: sama, „Pomóż”: z Tobą." % [state.main_crew_size(),state.crew_size_factor()]
 		txt(24,591,hint,15,MUTED)
 		var dense: bool = state.progress.size() > 4
 		var stride := 31 if dense else 46
@@ -1130,9 +1139,17 @@ func draw_play() -> void:
 				box(Rect2(142,r.position.y+28,62,6),Color("#354d47"),3)
 				if percent > 0: box(Rect2(142,r.position.y+28,62*state.progress[i],6),ink,3)
 			txt(265 if dense else 217,r.position.y+(19 if dense else 34),status,11 if dense else 13,ink)
-			if can_start and (crew_task == i or state.crew_can_do(i) or (doing and state.can_team_up(i))):
+			# v0.31: „Pomóż” jest dostępne też zanim zaczniesz zadanie (idziesz tam
+			# i robicie razem), także przy malowaniu.
+			var join: bool = can_start and crew_task != i and not doing and state.can_team_up(i)
+			if can_start and join and state.crew_can_do(i) and not dense:
+				button(Rect2(293,r.position.y+2,74,r.size.y-4),"Zleć","assign",i,MINT,false,14)
+				button(Rect2(373,r.position.y+2,74,r.size.y-4),"Pomóż","help",i,MINT,false,14)
+			elif can_start and (crew_task == i or state.crew_can_do(i) or (doing and state.can_team_up(i))):
 				var action := "Wstrzymaj" if crew_task == i else ("Pomóż" if doing and state.can_team_up(i) else "Zleć")
 				button(Rect2(349,r.position.y+2,98,r.size.y-4),action,"assign",i,MINT,false,12 if dense else 14)
+			elif join:
+				button(Rect2(349,r.position.y+2,98,r.size.y-4),"Pomóż","help",i,MINT,false,12 if dense else 14)
 
 # Visual progress tracks the actual operation, not a generic average for its room.
 func work_phase(caption: String) -> String:
@@ -2084,7 +2101,7 @@ func draw_base_crew() -> void:
 		if 7 in state.gear: kit = "Pomocnik: narzędzia fachowe"
 		txt(43,330,kit,14,MUTED)
 		var sides: int = state.side_slots(state.staffed())
-		var crews := "Ekipy: główna %d os." % state.main_crew_size()
+		var crews := "Ekipy: główna %d os. (tempo ×%.2f)" % [state.main_crew_size(),state.crew_size_factor()]
 		if sides > 0: crews += " + %d × %d os. (w pracy %d)" % [sides,State.SIDE_CREW_SIZE,state.side_busy_in(state.city_id)]
 		else: crews += " · druga ekipa od %d osób" % State.CREW_SPLIT
 		txt(43,352,crews,12,MINT)
@@ -2094,7 +2111,7 @@ func draw_base_crew() -> void:
 			button(Rect2(228,366,209,44),"Zatrudnij (%d/%d)" % [state.staffed(),limit],"hire",-1,MINT,state.staffed() >= limit or not state.can_spend(state.price(State.HIRE_COST)),15)
 			if not state.hire_block().is_empty(): txt(228,424,state.hire_block().get_slice(" (",0),11,GOLD)
 	else:
-		txt(43,336,"Pomocnik pomaga przy każdej pracy." if state.firm_level >= State.LV_HIRE else "Zatrudnij pomocnika (od poziomu firmy 2).",16,MUTED)
+		txt(43,336,"Każda osoba w ekipie przyspiesza pracę." if state.firm_level >= State.LV_HIRE else "Zatrudnij pomocnika (od poziomu firmy 2).",16,MUTED)
 		button(Rect2(43,366,394,44),"Zatrudnij  /  %d zł" % state.price(State.HIRE_COST),"hire",-1,MINT,not state.hire_block().is_empty())
 		if not state.hire_block().is_empty(): txt(43,424,state.hire_block(),11,GOLD)
 	draw_workers()
