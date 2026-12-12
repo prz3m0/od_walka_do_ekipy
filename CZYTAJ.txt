@@ -1,4 +1,4 @@
-Zmiany po 0.32 (czekają na następną wersję)
+Od Wałka do Ekipy 0.33 | Samouczek, Wosprout Games i poprawki (kod wersji 34)
 - Rywale łagodniej na starcie: do 5 zleceń 30% siły, do 11 zleceń 60%, potem pełna siła.
 - SAMOUCZEK etapami: karty z podświetleniem przy pierwszych krokach (mapa, oferty, budowa,
   oddanie zlecenia, reputacja i dzielnice), potem przy nowych funkcjach (ekipa, Baza,
