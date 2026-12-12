@@ -1384,6 +1384,13 @@ func materials(id: int) -> int:
 # drugi raz tylko, gdy zostały co najmniej 2 oferty).
 # Szansa rośnie, gdy rywal ma w tej dzielnicy więcej reputacji niż Ty.
 const RIVAL_TAKE_CHANCE := 35
+# Łagodny start: do 5 zleceń rywale mają 30% siły i próbują raz na turę,
+# do 11 zleceń 60%, od 12 zleceń pełna siła. Puste tury przy 1 dzielnicy zostają.
+const RIVAL_RAMP_JOBS := [6,12]
+func rival_ramp() -> float:
+	if jobs_done < RIVAL_RAMP_JOBS[0]: return 0.3
+	if jobs_done < RIVAL_RAMP_JOBS[1]: return 0.6
+	return 1.0
 func rival_take() -> void:
 	if not sparse_market:
 		rival_take_classic()
@@ -1394,6 +1401,7 @@ func rival_take() -> void:
 		rival_steps = 0
 	var phase := fposmod(market_time,WINDOW)
 	var due := 2 if phase >= 38.0 else (1 if phase >= 18.0 else 0)
+	if jobs_done < RIVAL_RAMP_JOBS[1]: due = mini(due,1)
 	while rival_steps < due:
 		rival_steps += 1
 		rival_attempt(rival_steps)
@@ -1439,6 +1447,7 @@ func rival_attempt(step: int) -> void:
 	var chance := RIVAL_TAKE_CHANCE + clampi((rival_district_rep(zone,by)-mine)/2,-25,25)
 	if by == aggressor_id(): chance += 10
 	if mine >= DOMINANCE: chance = mini(chance,15)
+	chance = roundi(chance*rival_ramp())
 	if rng.randi_range(1,100) > chance: return
 	market[id] = 0
 	var key := rival_key(zone,by)

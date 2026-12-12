@@ -15,7 +15,7 @@ func market(districts: int) -> State:
 	s.sparse_market = true
 	s.use_city(0)
 	s.career_seed = 4242
-	s.jobs_done = 8
+	s.jobs_done = 15
 	s.cash = 80000
 	s.reputation = 40
 	s.rivals_grow = false
@@ -44,6 +44,11 @@ func run() -> void:
 	check(float(many.avg) > float(one.avg)+1.0,"more districts give more offers")
 	check(int(many.empty) < int(one.empty),"more districts = fewer empty waves")
 	check(int(one.taken) > 30 and int(many.taken) > 60,"rivals take offers")
+	var early := market(1)
+	early.jobs_done = 3
+	var ea := sample(early,200)
+	print("start (3 zlecenia): ",ea)
+	check(int(ea.taken) > 0 and int(ea.taken)*3 < int(one.taken),"rivals are gentle early but still present")
 	var s := market(3)
 	var seen := false
 	for wave in range(1,60):
