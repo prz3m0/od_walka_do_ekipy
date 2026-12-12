@@ -1551,6 +1551,12 @@ func draw_city() -> void:
 	for i in board:
 		if i != focus and i != nearby: draw_lot(i)
 	if state.active and state.job != focus: draw_lot(state.job)
+	for taken in state.rival_taken:
+		if not state.valid_job(int(taken.id)): continue
+		var before := hits.size()
+		var who: String = state.firm_name(int(taken.by)).get_slice(" ",0).left(12)
+		draw_pin(project_map(lot_world(int(taken.id))),"Zabrał: "+who,Color("#f0a99b"),-90,true,true)
+		hits.resize(before)
 	for z in range(state.zone_count()):
 		var tag: String = state.zone_name(z)
 		if zoom < .64 or z == 0: draw_pin(project_map(state.layout.ZONE_POINTS[z]),tag,MUTED,ZONE_LOCK+z,not state.zone_open(z),true)
@@ -1669,6 +1675,8 @@ func draw_sheet(w: float,h: float,board: Array[int]) -> void:
 		if not showing_referral and (not state.away() or state.branch) and state.side_slots(state.staffed()) > 0: drawer_h += 74.0
 	elif sheet_mode == "board":
 		drawer_h = 115+mini(5,shown.size())*50
+		if shown.is_empty(): drawer_h += 58.0
+		drawer_h += mini(2,state.rival_taken.size())*24.0
 	var top := maxf(94,h-103-drawer_h)+(1.0-ease(sheet_progress,0.29))*68.0
 	var pane := Rect2(pane_x,top,pane_w,minf(drawer_h,h-100-top))
 	if pane.size.y < 70: return
@@ -1701,6 +1709,16 @@ func draw_sheet(w: float,h: float,board: Array[int]) -> void:
 			var len := font.get_string_size(tag,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
 			txt(r.end.x-len-11,r.position.y+28,tag,13,GOLD if ready else MUTED)
 			hits.append([r,"locate_offer",id])
+		# v0.32: pusta tura i oferty zabrane przez rywali są widoczne.
+		var y := top+81+mini(shown.size(),5)*50
+		if shown.is_empty():
+			strong(x,y+20,"Teraz brak zleceń. Nowe za %d s." % state.next_wave(),16,GOLD)
+			txt(x,y+44,"Więcej dzielnic = więcej ofert (%d wykupione)." % state.unlocked.size(),13,MUTED)
+			y += 58
+		for n in range(mini(2,state.rival_taken.size())):
+			var taken: Dictionary = state.rival_taken[state.rival_taken.size()-1-n]
+			var line := "%s zabrał: %s" % [state.firm_name(int(taken.by)),state.zone_name(state.district_for_job(int(taken.id)))]
+			txt(x,y+18+n*24,line.left(48),13,Color("#f0a99b"))
 		return
 	if state.valid_job(focus):
 		var t: int = state.trade_id(focus)

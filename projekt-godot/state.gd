@@ -167,6 +167,11 @@ var campaign_level := 0
 var campaigns: Array = []
 var rival_growth_wave := -1
 var rival_wave := -1
+var rival_steps := 0
+# v0.32: rzadszy rynek. Stare testy (WALEK_TEST_LEVEL) sprawdzają mechaniki na
+# dawnym, stałym rynku 2-3 ofert, więc tam jest wyłączony.
+var sparse_market := true
+var rival_taken: Array = [] # v0.32: zlecenia zabrane przez rywali w tej turze ofert (tylko do pokazania)
 var auto_level := 0
 var auto_last_finish := -1.0
 var auto_on := false
@@ -376,7 +381,7 @@ func capture_city_record() -> Dictionary:
 		"market_wave":market_wave,"market_board":market_board(),
 		"referral":referral.duplicate(true) if referral_id() >= 0 else {},
 		"referral_count":referral_count,"jobs_since_referral":jobs_since_referral,
-		"equipment":equipment_record(),"completed":completed.duplicate(),"local_rep":local_rep,"rival_wave":rival_wave,
+		"equipment":equipment_record(),"completed":completed.duplicate(),"local_rep":local_rep,"rival_wave":rival_wave,"rival_steps":rival_steps,
 		"supplier":supplier,"wholesale":wholesale,
 		"district_points":district_points.duplicate(),"rival_wins":rival_wins.duplicate(),
 		"rival_losses":rival_losses.duplicate(),"campaign_waves":campaign_waves.duplicate(),
@@ -614,6 +619,8 @@ func restore_rivals(record: Dictionary) -> void:
 	rival_losses = clean_scores(record.get("rival_losses",{}))
 	campaign_waves = clean_scores(record.get("campaign_waves",{}))
 	rival_wave = int(record.get("rival_wave",-1))
+	rival_steps = int(record.get("rival_steps",2))
+	rival_taken.clear()
 	rival_growth_wave = int(record.get("rival_growth_wave",-1))
 	aggressor = int(record.get("aggressor",-1))
 	campaigns.clear()
@@ -1227,9 +1234,11 @@ func refresh_market() -> void:
 	market.clear()
 	detail_cache.clear()
 	var rng := wave_rng(wave,0)
-	var slots := rng.randi_range(2,3) + int(Cities.PLAYABLE[city_id].get("extra_offers",0))
+	rival_taken.clear()
+	var slots := offer_slots(rng)
 	var selected: Array[int] = []
 	var tutorial := jobs_done == 0 and wave == 0 and 0 not in completed and job != 0
+	if slots <= 0 and not tutorial: return
 	if tutorial:
 		market[0] = int(WINDOW)
 		selected.append(TUTORIAL_LOTS[0])
@@ -1253,6 +1262,22 @@ func refresh_market() -> void:
 		if not add_market_slot(t,options,slot,rng,selected,50-slot*3+rng.randi_range(0,5)):
 			if not add_market_slot(0,unlocked,slot,rng,selected,51-slot*3): break
 	if not tutorial: reserve_district_referral()
+
+# v0.32: liczba ofert zależy od wykupionych dzielnic. Każda dzielnica w każdej
+# turze daje ofertę z szansą OFFER_CHANCE, plus mała szansa na dodatkową. Przy
+# jednej dzielnicy co trzecia tura bywa pusta; więcej dzielnic = więcej ofert.
+const OFFER_CHANCE := 55
+const OFFER_BONUS_CHANCE := 25
+func offer_slots(rng: RandomNumberGenerator) -> int:
+	if not sparse_market: return rng.randi_range(2,3) + int(Cities.PLAYABLE[city_id].get("extra_offers",0))
+	var rolls := unlocked.size() + int(Cities.PLAYABLE[city_id].get("extra_offers",0))
+	var n := 0
+	for i in range(rolls):
+		if rng.randi_range(1,100) <= OFFER_CHANCE: n += 1
+	if rng.randi_range(1,100) <= OFFER_BONUS_CHANCE: n += 1
+	# Początek gry: zawsze coś do zrobienia, żeby nauczyć się podstaw.
+	if jobs_done < 2: n = maxi(n,2)
+	return mini(n,2+unlocked.size())
 
 func add_quote(t: int,z: int,rng: RandomNumberGenerator,selected: Array[int],stop_at: int,affordable := false) -> bool:
 	var start := rng.randi_range(0,lot_count()-1)
@@ -1281,8 +1306,14 @@ func ensure_actionable() -> void:
 	if active: return
 	var referred := referral_id()
 	if referred >= 0 and missing_requirements(referred).is_empty(): return
+	var visible := 0
 	for id in market:
 		if quote_visible(id) and missing_requirements(id).is_empty(): return
+		if quote_visible(id): visible += 1
+	# v0.32: pusta tura (brak ofert albo zabrali je rywale) to normalna przerwa.
+	# Zastępczą tanią ofertę dajemy tylko, gdy oferty są, ale żadnej nie da się
+	# przyjąć (np. brak pieniędzy), albo na samym początku gry.
+	if sparse_market and visible == 0 and jobs_done >= 2: return
 	# Just like the main board, the emergency low-cost offer can originate in
 	# any open district. Check the actual budget rather than guessing by district.
 	for id in market.keys():
@@ -1349,7 +1380,25 @@ func restore_supplier(record: Dictionary) -> void:
 func materials(id: int) -> int:
 	return material_quote(id) + travel_fee(id)
 
+# v0.32: rywale zabierają oferty z tablicy do 2 razy w turze (po 18 s i 38 s;
+# drugi raz tylko, gdy zostały co najmniej 2 oferty).
+# Szansa rośnie, gdy rywal ma w tej dzielnicy więcej reputacji niż Ty.
+const RIVAL_TAKE_CHANCE := 35
 func rival_take() -> void:
+	if not sparse_market:
+		rival_take_classic()
+		return
+	if jobs_done < 2 or (away() and not branch) or market_wave < 0: return
+	if rival_wave != market_wave:
+		rival_wave = market_wave
+		rival_steps = 0
+	var phase := fposmod(market_time,WINDOW)
+	var due := 2 if phase >= 38.0 else (1 if phase >= 18.0 else 0)
+	while rival_steps < due:
+		rival_steps += 1
+		rival_attempt(rival_steps)
+
+func rival_take_classic() -> void:
 	if jobs_done == 0 or (away() and not branch): return
 	if fposmod(market_time,WINDOW) < 20.0 or market_wave == rival_wave or market_wave % 2 != 1: return
 	var rng := wave_rng(market_wave,41)
@@ -1373,6 +1422,29 @@ func rival_take() -> void:
 		var key := rival_key(zone,rival)
 		rival_wins[key] = mini(RIVAL_CAP,int(rival_wins.get(key,0))+1)
 		return
+
+func rival_attempt(step: int) -> void:
+	var rng := wave_rng(market_wave,41+step*7)
+	var options: Array[int] = []
+	for id in market:
+		if id >= LOT_START and quote_visible(id) and not is_referral(id) and not (active and job == id): options.append(id)
+	if options.is_empty() or (step >= 2 and options.size() < 2): return
+	var id := options[rng.randi_range(0,options.size()-1)]
+	var zone := district_for_job(id)
+	var by := 0
+	for r in rival_ids():
+		if rival_district_rep(zone,r) > rival_district_rep(zone,by): by = r
+	if rng.randi_range(1,100) <= 35: by = rng.randi_range(0,rival_count()-1)
+	var mine := district_rep(zone)
+	var chance := RIVAL_TAKE_CHANCE + clampi((rival_district_rep(zone,by)-mine)/2,-25,25)
+	if by == aggressor_id(): chance += 10
+	if mine >= DOMINANCE: chance = mini(chance,15)
+	if rng.randi_range(1,100) > chance: return
+	market[id] = 0
+	var key := rival_key(zone,by)
+	rival_wins[key] = mini(RIVAL_CAP,int(rival_wins.get(key,0))+1)
+	rival_taken.append({"id":id,"by":by})
+	branch_events.append("%s zabrał zlecenie: %s" % [firm_name(by),zone_name(zone)])
 
 func offers() -> Array[int]:
 	refresh_market()
@@ -2303,7 +2375,9 @@ var firm_level := 1
 func _init() -> void:
 	# Tylko testy: stare testy sprawdzają mechaniki bez blokad poziomu.
 	var forced := OS.get_environment("WALEK_TEST_LEVEL")
-	if not forced.is_empty(): firm_level = clampi(int(forced),1,LV_MAX)
+	if not forced.is_empty():
+		firm_level = clampi(int(forced),1,LV_MAX)
+		sparse_market = false
 
 func gear_level(id: int) -> int:
 	match id:

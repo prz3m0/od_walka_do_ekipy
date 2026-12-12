@@ -1,3 +1,11 @@
+Od Wałka do Ekipy 0.32 | Mniej ofert, groźniejsi rywale (kod wersji 33)
+OFERTY: każda wykupiona dzielnica co turę (64 s) daje ofertę z szansą 55%. Przy jednej
+  dzielnicy mniej więcej co trzecia tura jest pusta ("Teraz brak zleceń. Nowe za X s.").
+  Pięć dzielnic to średnio ok. 2,5 oferty. Na samym początku gry zawsze są 2 oferty.
+RYWALE: do 2 razy w turze (po 18 s i 38 s) rywal może zabrać ofertę z tablicy. Szansa
+  rośnie, gdy ma w tej dzielnicy więcej reputacji niż Ty. Widać to w komunikacie
+  ("Firma X zabrał zlecenie: dzielnica"), na liście ofert i jako pinezka na mapie.
+
 Od Wałka do Ekipy 0.31 | Każdy pracownik się liczy (kod wersji 32)
 EKIPA: każda kolejna osoba w głównej ekipie przyspiesza pracę o 35% (2 os. x1,35, 3 os. x1,70,
   6 os. x2,75): gdy ekipa pracuje sama ("Zleć"), razem z Tobą ("Pomóż") i po wysłaniu.
