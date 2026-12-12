@@ -516,8 +516,11 @@ func dispatch(action: String, id := -1) -> void:
 			if state.buy_more_branch(id):
 				save_game()
 				say("Nowy oddział: %s." % Cities.name_for(id))
+		"boss_list":
+			focus = -1
+			sheet_mode = "districts"
 		"toggle_boss":
-			if state.boss_unlocked():
+			if state.boss_unlocked() and (state.boss_on or state.boss_ready()):
 				state.boss_on = not state.boss_on
 				save_game()
 				say("Tryb prezesa: ekipy same biorą zlecenia w siedzibie." if state.boss_on else "Tryb prezesa wyłączony.")
@@ -1613,11 +1616,20 @@ func draw_city() -> void:
 		if zoom >= float(item[2]): map_label(item[1],item[0])
 	var board: Array[int] = state.offers()
 	var nearby: int = state.referral_id()
+	var boss_view: bool = state.boss_here()
+	if boss_view:
+		# Tryb prezesa: zamiast pojedynczych zleceń całe dzielnice i ich liderzy.
+		board = []
+		nearby = -1
+		for z in range(state.zone_count()):
+			var lead: Array = state.district_top(z)
+			var who: String = "Ty" if int(lead[0]) < 0 else state.firm_name(int(lead[0])).get_slice(" ",0).left(10)
+			draw_pin(project_map(state.layout.ZONE_POINTS[z]),"%s · %s %d" % [state.zone_name(z).left(14),who,int(lead[1])],leader_tint(int(lead[0])),ZONE_LOCK+z,false,true)
 	if state.valid_job(focus) and (focus in board or (state.active and state.job == focus)): draw_lot(focus)
 	if nearby >= 0 and nearby != focus: draw_lot(nearby)
 	for i in board:
 		if i != focus and i != nearby: draw_lot(i)
-	if state.active and state.job != focus: draw_lot(state.job)
+	if state.active and state.job != focus and not boss_view: draw_lot(state.job)
 	var side_n := 2
 	for crew in state.side_crews_here():
 		var before_hits := hits.size()
@@ -1632,6 +1644,7 @@ func draw_city() -> void:
 		hits.resize(before)
 	for z in range(state.zone_count()):
 		var tag: String = state.zone_name(z)
+		if boss_view: break
 		if zoom < .64 or z == 0: draw_pin(project_map(state.layout.ZONE_POINTS[z]),tag,MUTED,ZONE_LOCK+z,not state.zone_open(z),true)
 	if zoom >= .64:
 		if not state.away() or state.branch:
@@ -1675,9 +1688,13 @@ func draw_map_hud(w: float,h: float, count: int) -> void:
 	var segment := (w-48)/4.0
 	var names := ["Baza","Oferty","Sklep","Opcje"]
 	var actions := ["base","board","tools","shop"]
+	if state.boss_here():
+		names[1] = "Dzielnice"
+		actions[1] = "boss_list"
+		count = 0
 	for i in range(4):
 		var r := Rect2(24+segment*i,h-85,segment,62)
-		var chosen := i == 1 and not sheet_mode.is_empty()
+		var chosen: bool = i == 1 and not sheet_mode.is_empty()
 		if chosen: box(r.grow(-3),Color("#2f4e5b"),17)
 		var mid := r.get_center().x
 		nav_icon(Vector2(mid,h-62),i,MINT if i == 1 else MUTED)
@@ -1752,6 +1769,10 @@ func draw_sheet(w: float,h: float,board: Array[int]) -> void:
 		if not requirements.is_empty():
 			drawer_h += 21.0 + mini(5,requirements.size())*21.0
 		if not showing_referral and (not state.away() or state.branch) and state.side_slots(state.staffed()) > 0: drawer_h += 74.0
+	elif sheet_mode == "districts":
+		drawer_h = 120+state.zone_count()*30.0
+	elif state.boss_here() and focus >= ZONE_LOCK and focus < ZONE_LOCK+state.zone_count():
+		drawer_h = 380.0
 	elif sheet_mode == "board":
 		drawer_h = 115+mini(5,shown.size())*50
 		drawer_h += mini(3,state.side_crews_here().size())*50
@@ -1768,6 +1789,23 @@ func draw_sheet(w: float,h: float,board: Array[int]) -> void:
 	var close := Rect2(pane.end.x-55,top+19,40,40)
 	button(close,"×","close_sheet",-1,PANEL2,false,20)
 	var bottom := pane.end.y-63
+	if sheet_mode == "districts":
+		eyebrow(x,top+35,"TRYB PREZESA  /  DZIELNICE")
+		strong(x,top+66,"Kto rządzi w mieście?",22)
+		var rows := mini(state.zone_count(),int((pane.size.y-100)/30.0))
+		for z in range(rows):
+			var lead: Array = state.district_top(z)
+			var r := Rect2(x,top+80+z*30,pane_w-40,27)
+			var tint := leader_tint(int(lead[0]))
+			box(r,Color("#1c2c3d"),8)
+			draw_rect(Rect2(r.position+Vector2(0,4),Vector2(5,19)),tint)
+			txt(x+14,r.position.y+19,state.zone_name(z).left(22),13,TEXT)
+			var who: String = "Ty" if int(lead[0]) < 0 else state.firm_name(int(lead[0])).left(16)
+			var tag := "%s · %d  |  Ty: %d" % [who,int(lead[1]),state.district_rep(z)]
+			var len := font.get_string_size(tag,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x
+			txt(r.end.x-len-10,r.position.y+19,tag,12,tint)
+			hits.append([r,"focus",ZONE_LOCK+z])
+		return
 	if sheet_mode == "board":
 		eyebrow(x,top+35,"RYNEK ZLECEŃ")
 		strong(x,top+66,"Co jest do zrobienia?",24)
@@ -1892,6 +1930,22 @@ func draw_sheet(w: float,h: float,board: Array[int]) -> void:
 				button(Rect2(x+half+12,bottom,half,47),"Zleć ekipie","crew_offer",focus,MINT,not can_accept or not crew_reason.is_empty(),15)
 	elif focus >= ZONE_LOCK and focus < ZONE_LOCK+state.zone_count():
 		var z := focus-ZONE_LOCK
+		if state.boss_here():
+			eyebrow(x,top+37,"TRYB PREZESA  /  DZIELNICA")
+			strong(x,top+72,state.zone_name(z),23)
+			var ranks: Array = state.ranking(z)
+			for n in range(mini(5,ranks.size())):
+				var row: Dictionary = ranks[n]
+				var ry := top+92+n*34
+				var tint := leader_tint(-1 if bool(row.player) else int(row.id))
+				var top_rep: float = maxf(1.0,float(ranks[0].rep))
+				box(Rect2(x,ry,pane_w-40,28),Color("#1c2c3d"),8)
+				box(Rect2(x,ry,(pane_w-40)*clampf(float(row.rep)/top_rep,0.04,1.0),28),Color(tint.r,tint.g,tint.b,.28),8)
+				txt(x+10,ry+19,"%d. %s" % [n+1,str(row.name).left(24)],13,TEXT if not bool(row.player) else MINT)
+				var rt := "%d REP" % int(row.rep)
+				txt(x+pane_w-50-font.get_string_size(rt,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x,ry+19,rt,13,tint)
+			button(Rect2(x,bottom,pane_w-40,47),"Reputacja i kampanie","rank_district",z,GOLD,false,15)
+			return
 		eyebrow(x,top+37,"OBIEG ZLECEŃ  /  DZIELNICA")
 		strong(x,top+75,state.zone_name(z),23)
 		txt(x,top+110,"Rynek otwarty · Twoja reputacja: %d REP" % state.district_rep(z) if state.zone_open(z) else state.zone_requirement(z),16,MUTED)
@@ -1933,8 +1987,15 @@ func draw_zone_boundaries() -> void:
 			zone_shapes.append(Geometry2D.intersect_polygons(shape,quad))
 			shape.append(shape[0])
 			zone_lines.append(Geometry2D.intersect_polyline_with_polygon(shape,quad))
+	if state.boss_here():
+		for z in range(zone_shapes.size()):
+			var lead: Array = state.district_top(z)
+			var tint := leader_tint(int(lead[0]))
+			tint.a = 0.16+0.30*clampf(float(lead[2])/40.0,0.0,1.0)
+			for fill in zone_shapes[z]:
+				if fill.size() > 2: draw_colored_polygon(fill,tint)
 	for z in range(zone_shapes.size()):
-		if not state.zone_open(z):
+		if not state.zone_open(z) and not state.boss_here():
 			for fill in zone_shapes[z]:
 				if fill.size() > 2: draw_colored_polygon(fill,Color("#21394b60"))
 		var color := Color("#365662be") if state.zone_open(z) else Color("#eecca3eb")
@@ -2163,9 +2224,18 @@ func draw_firm() -> void:
 	var parts := wrap_plain(have,394,12)
 	for i in range(mini(3,parts.size())): txt(43,344+i*16,parts[i],12,MUTED)
 	if lv >= State.LV_MAX:
-		box(Rect2(24,402,432,120),PANEL,18)
-		strong(43,440,"Najwyższy poziom",20,MINT)
-		txt(43,468,"Dalszy rozwój: nowe sposoby gry w kolejnych wersjach.",13,MUTED)
+		var rows: Array = state.boss_checklist()
+		var shown_rows := mini(rows.size(),8)
+		box(Rect2(24,402,432,96+shown_rows*18),PANEL,18,GOLD if state.boss_ready() else Color.TRANSPARENT,1)
+		eyebrow(43,428,"TRYB PREZESA")
+		strong(43,454,"Gotowy!" if state.boss_ready() else "Warunki wejścia",19,MINT if state.boss_ready() else TEXT)
+		for i in range(shown_rows):
+			var ok: bool = rows[i][1]
+			if ok: draw_circle(Vector2(49,474+i*18),4.5,MINT,true,-1,true)
+			else: draw_arc(Vector2(49,474+i*18),4.5,0,TAU,16,MUTED,1.4,true)
+			txt(61,478+i*18,str(rows[i][0]),12,MINT if ok else MUTED)
+		var label := "Wyłącz tryb prezesa" if state.boss_on else ("Włącz tryb prezesa" if state.boss_ready() else "Najpierw spełnij warunki")
+		button(Rect2(260,410,180,34),label,"toggle_boss",-1,MINT if state.boss_on else GOLD,not state.boss_on and not state.boss_ready(),12)
 	else:
 		var n := lv+1
 		box(Rect2(24,402,432,226),PANEL,18,MINT,1)
@@ -2180,9 +2250,9 @@ func draw_firm() -> void:
 		if not why.is_empty(): txt(43,y+14,why,12,GOLD)
 		button(Rect2(43,588,394,34),"Awansuj firmę · %d REP + %d zł" % [State.LV_REP_COST[n],State.LV_CASH_COST[n]],"level_up",-1,GOLD,not why.is_empty(),14)
 	# Drabina poziomów
-	var top := 640.0 if lv < State.LV_MAX else 534.0
+	var top := 640.0 if lv < State.LV_MAX else 520.0+mini(state.boss_checklist().size(),8)*18.0
 	for l in range(1,State.LV_MAX+1):
-		var r := Rect2(24+(l-1)*72.5,top,69,62 if lv < State.LV_MAX else 120)
+		var r := Rect2(24+(l-1)*72.5,top,69,62)
 		box(r,PANEL2 if l <= lv else PANEL,10,GOLD if l == lv else Color.TRANSPARENT,1)
 		center_bold(r.get_center().x,top+24,"%d" % l,16,GOLD if l <= lv else MUTED)
 		center(r.get_center().x,top+44,"zdobyty" if l <= lv else "%d REP" % State.LV_REP_COST[l],10,MINT if l <= lv else MUTED)
@@ -2585,8 +2655,8 @@ func draw_branch_list() -> void:
 	button(Rect2(43,ry+2,394,32),more,"region",-1,GOLD,false,13)
 	var by := ry+38.0+6.0
 	if state.boss_unlocked():
-		txt(43,by+21,"Tryb prezesa: ekipy same pracują w siedzibie.",12,GOLD)
-		button(Rect2(322,by+2,115,32),"Włączony" if state.boss_on else "Wyłączony","toggle_boss",-1,MINT if state.boss_on else PANEL2,false,12)
+		txt(43,by+21,"Tryb prezesa: " + ("włączony" if state.boss_on else ("gotowy do włączenia" if state.boss_ready() else "warunki w zakładce Firma")),12,GOLD)
+		button(Rect2(322,by+2,115,32),"Włączony" if state.boss_on else "Wyłączony","toggle_boss",-1,MINT if state.boss_on else PANEL2,not state.boss_on and not state.boss_ready(),12)
 	else:
 		txt(43,by+14,"Tryb prezesa od poziomu firmy %d (masz %d)." % [State.LV_BOSS,state.firm_level],12,MUTED)
 		txt(43,by+31,"Wtedy siedziba pracuje samymi ekipami.",12,MUTED)
@@ -2724,6 +2794,8 @@ func coach_next() -> String:
 	if screen == "region": want.append("region")
 	if screen == "city" and sheet_mode == "board" and sheet_progress >= 1.0 and state.jobs_done >= 2 and state.offers().is_empty(): want.append("empty")
 	if city_calm and not state.rival_taken.is_empty(): want.append("rival")
+	if screen == "city" and state.boss_here(): want.append("boss_view")
+	if screen == "base" and state.boss_ready() and not state.boss_on: want.append("boss_ready")
 	if (city_calm or screen == "base") and state.jobs_done > 0:
 		var lv := coach_level_key()
 		if not lv.is_empty(): want.append(lv)
@@ -2748,6 +2820,8 @@ func coach_text(key: String) -> Array:
 		"rank": return ["Ranking i rywale","Tu widać reputację Twojej firmy i rywali w każdej dzielnicy. Silniejszy rywal częściej zabiera zlecenia. Kampania obniża jego reputację."]
 		"region": return ["Województwo","Lista 20 miast. Możesz wybrać drugi rynek, jechać tam do pracy albo otworzyć oddział. Szary przycisk mówi, czego jeszcze brakuje."]
 		"empty": return ["Brak zleceń","To normalne: przy małej liczbie dzielnic czasem nic nie ma. Poczekaj na nową turę albo wykup kolejną dzielnicę, żeby ofert było więcej."]
+		"boss_ready": return ["Możesz zostać prezesem!","Wszystkie bazy mają automat na maksa. W zakładce Firma włączysz tryb prezesa: ekipy same biorą zlecenia, a Ty walczysz o dzielnice."]
+		"boss_view": return ["Tryb prezesa","Nie widzisz już pojedynczych zleceń. Kolor dzielnicy to firma, która w niej prowadzi, a mocniejszy kolor oznacza większą przewagę. Dotknij dzielnicy, żeby zobaczyć ranking i ruszyć z kampanią. „Dzielnice” na dole pokazują całe miasto."]
 		"rival": return ["Rywal zabrał zlecenie","Konkurencja też walczy o klientów. Pinezka „Zabrał” pokazuje, gdzie. Przyjmuj oferty szybko i buduj reputację, a rywale będą zabierać rzadziej."]
 	if key.begins_with("lv"):
 		var n := int(key.substr(2).get_slice("_",0))
@@ -2761,7 +2835,7 @@ func coach_target(key: String) -> Rect2:
 	var h := map_view.size.y
 	var segment := (w-48)/4.0
 	match key:
-		"map", "empty": return Rect2(24+segment,h-85,segment,62)
+		"map", "empty", "boss_view": return Rect2(24+segment,h-85,segment,62)
 		"board", "detail": return sheet_area
 		"play", "helper":
 			var n: int = state.progress.size()
@@ -2839,6 +2913,7 @@ const HELP := [
 	["Sprzęt, auto, hurtownia","Sklep: narzędzia odblokowują nowe roboty (podłogi, płytki, dachy, budowy) i przyspieszają pracę. Garaż: dostawczak skraca dojazdy i przyspiesza ekipę. Hurtownia daje rabat na materiały, a wyższe poziomy wymagają więcej ludzi w firmie."],
 	["Poziomy firmy","W Bazie, zakładka „Firma”, awansujesz za reputację i gotówkę. 1: pracujesz sam. 2: pomocnik, auto, hurtownia. 3: reszta sprzętu, wyjazdy, kampanie, do 3 osób. 4: filia, automat zleceń, do 6 osób. 5: oddziały w województwie, budowy domów, druga i trzecia ekipa. 6: tryb prezesa."],
 	["Finanse","Zakładka „Finanse” w Bazie pokazuje przychody, koszty i wynik tygodnia. Pracownicy dostają pensje co tydzień. Gdy brakuje pieniędzy, bank daje debet spłacany w ratach. Pilnuj, żeby zlecenia dawały zysk po kosztach."],
+	["Tryb prezesa","Na poziomie 6, gdy każda baza firmy ma automat zleceń na maksymalnym poziomie, włączysz tryb prezesa (Baza → Firma). Ekipy same biorą zlecenia, a mapa pokazuje całe dzielnice w kolorze firmy, która w nich prowadzi. Twoim zadaniem jest walka o dzielnice: reputacja i kampanie przeciw rywalom. Kolejne narzędzia prezesa pojawią się w następnych wersjach."],
 	["Województwo i oddziały","Od poziomu 3 możesz pracować w innym mieście (Baza → Ekspansja → Województwo). Od poziomu 4 otworzysz filię, a od poziomu 5 kolejne oddziały. Ekipy w oddziałach pracują same, a automat zleceń bierze dla nich oferty. Na poziomie 6 tryb prezesa: siedziba pracuje samymi ekipami."],
 ]
 
@@ -2848,7 +2923,7 @@ func draw_help() -> void:
 	if help_page < 0:
 		strong(44,220,"Jak grać",30)
 		for i in range(HELP.size()):
-			button(Rect2(44,240+i*54,392,46),str(HELP[i][0]),"help_page",i,PANEL2,false,15)
+			button(Rect2(44,236+i*49,392,43),str(HELP[i][0]),"help_page",i,PANEL2,false,15)
 		button(Rect2(44,736,190,46),"Podpowiedzi od nowa","coach_reset",-1,PANEL2,false,13)
 		button(Rect2(246,736,190,46),"Wróć","cancel",-1,MINT,false,15)
 		return
@@ -2899,3 +2974,8 @@ func draw_about() -> void:
 	y += 56
 	button(Rect2(44,y,392,46),"Polityka prywatności","open_link",2,PANEL2,false,15)
 	button(Rect2(44,688,392,46),"Wróć","shop",-1,GOLD,false,15)
+
+const RIVAL_TINTS := [Color("#efb3a7"),Color("#d9c5f2"),Color("#b9ddf5"),Color("#f6d38a")]
+func leader_tint(id: int) -> Color:
+	if id < 0: return MINT
+	return RIVAL_TINTS[id % RIVAL_TINTS.size()]

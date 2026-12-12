@@ -274,6 +274,38 @@ func boss_needed_branches() -> int:
 func boss_unlocked() -> bool:
 	return firm_level >= LV_BOSS
 
+# v0.33: tryb prezesa wymaga maksymalnego automatu w każdej bazie firmy.
+func base_auto_level(c: int) -> int:
+	if c == city_id: return auto_level
+	var e: Dictionary = city_records.get(str(c),{}).get("equipment",{})
+	return clampi(int(e.get("auto_level",int(bool(e.get("auto_bought",false))))),0,AUTO_MAX_LEVEL)
+
+func boss_checklist() -> Array:
+	var out: Array = [["Poziom firmy %d (masz %d)" % [LV_BOSS,firm_level],firm_level >= LV_BOSS]]
+	for c in base_cities():
+		var lvl := base_auto_level(c)
+		out.append(["Automat zleceń: %s %d/%d" % [Cities.name_for(c),lvl,AUTO_MAX_LEVEL],lvl >= AUTO_MAX_LEVEL])
+	return out
+
+func boss_ready() -> bool:
+	for row in boss_checklist():
+		if not bool(row[1]): return false
+	return true
+
+# Kto prowadzi w dzielnicy: -1 = Ty, 0.. = rywal. Zwraca [lider, jego REP, przewaga].
+func district_top(z: int) -> Array:
+	var best := -1
+	var best_rep := district_rep(z)
+	var second := -1
+	for r in rival_ids():
+		var v := rival_district_rep(z,r)
+		if v > best_rep:
+			second = best_rep
+			best = r
+			best_rep = v
+		elif v > second: second = v
+	return [best,best_rep,best_rep-maxi(0,second)]
+
 func boss_here() -> bool:
 	return boss_on and boss_unlocked() and not away()
 

@@ -1,3 +1,13 @@
+Od Wałka do Ekipy 0.34 | Tryb prezesa, etap 1 (kod wersji 35)
+WARUNKI: poziom firmy 6 i automat zleceń na maksymalnym poziomie (6/6) w KAŻDEJ bazie firmy.
+  Lista warunków z odhaczaniem w Baza -> Firma; tam też "Włącz tryb prezesa".
+WIDOK DZIELNIC: w siedzibie nie ma pojedynczych zleceń. Dzielnica ma kolor firmy, która w niej
+  prowadzi (mocniejszy kolor = większa przewaga), pinezka: "Dzielnica · lider REP".
+  "Dzielnice" w dolnym menu: tabela całego miasta. Dotknięcie dzielnicy: ranking 5 firm
+  i przejście do "Reputacja i kampanie". Ekipy same biorą zlecenia.
+SAMOUCZEK: karty "Możesz zostać prezesem!" i "Tryb prezesa", strona Pomocy "Tryb prezesa".
+Następne etapy: decyzje prezesa (budżet, ceny), poziomy 7-10, zdarzenia, menu ekonomiczne.
+
 Od Wałka do Ekipy 0.33 | Samouczek, Wosprout Games i poprawki (kod wersji 34)
 - Rywale łagodniej na starcie: do 5 zleceń 30% siły, do 11 zleceń 60%, potem pełna siła.
 - SAMOUCZEK etapami: karty z podświetleniem przy pierwszych krokach (mapa, oferty, budowa,
