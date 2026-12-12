@@ -2828,7 +2828,7 @@ func draw_splash() -> void:
 	draw_texture_rect(BRAND_LOGO,Rect2(Vector2(240-size*.5,400-size*.5),Vector2(size,size)),false,Color(1,1,1,a))
 	center(240,620,"przedstawia",15,Color(MUTED.r,MUTED.g,MUTED.b,a))
 	center_bold(240,660,"Od Wałka do Ekipy",26,Color(1,1,1,a))
-const BRAND_FACEBOOK := "" # TODO: adres strony na Facebooku (pusty = przycisk ukryty)
+const BRAND_FACEBOOK := "https://www.facebook.com/share/1CoB91YdkB/"
 const BRAND_PLAY := "https://play.google.com/store/apps/developer?id=Wosprout+Games"
 const BRAND_PRIVACY := "https://prz3m0.github.io/polityka-prywatnosci/"
 

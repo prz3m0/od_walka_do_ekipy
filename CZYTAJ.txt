@@ -6,7 +6,7 @@ Zmiany po 0.32 (czekają na następną wersję)
   "Pomiń samouczek" wyłącza kroki startowe. Opcje -> "Pomoc: jak grać": 9 stron opisu gry
   i "Podpowiedzi od nowa". Starzy gracze nie dostają kart startowych ani minionych awansów.
 - WOSPROUT GAMES: Opcje -> "O grze i kontakt": e-mail, Google Play, polityka prywatności
-  (Facebook po podaniu adresu: BRAND_FACEBOOK w game.gd). Podpis marki w Opcjach i na ekranie miast.
+  i Facebook. Podpis marki w Opcjach i na ekranie miast.
   Logo Wosprout Games: plansza 1,8 s przy uruchomieniu (dotknięcie pomija) i w "O grze".
 
 Od Wałka do Ekipy 0.32 | Mniej ofert, groźniejsi rywale (kod wersji 33)
