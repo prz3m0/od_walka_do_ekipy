@@ -7,6 +7,9 @@ Zmiany po 0.32 (czekają na następną wersję)
   i "Podpowiedzi od nowa". Starzy gracze nie dostają kart startowych ani minionych awansów.
 - WOSPROUT GAMES: Opcje -> "O grze i kontakt": e-mail, Google Play, polityka prywatności
   i Facebook. Podpis marki w Opcjach i na ekranie miast.
+- POPRAWKI: w Szczecinie dzielnice znowu da się wykupić (pinezka dzielnicy myliła się
+  ze zleceniem i pokazywała "pracę wygasłą"). Druga/trzecia ekipa: jej robota jest na mapie
+  ("EKIPA 2 · 42s"), na liście ofert ("W TOKU") i w liczniku "W toku: N roboty".
   Logo Wosprout Games: plansza 1,8 s przy uruchomieniu (dotknięcie pomija) i w "O grze".
 
 Od Wałka do Ekipy 0.32 | Mniej ofert, groźniejsi rywale (kod wersji 33)

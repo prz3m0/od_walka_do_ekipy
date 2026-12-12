@@ -47,9 +47,10 @@ var zone_shapes: Array = []
 var zone_lines: Array = []
 var shaped_cam := Vector2(-100,-100)
 var shaped_zoom := -1.0
-const ZONE_LOCK := 500
-const BASE_ID := 510
-const SHOP_ID := 511
+# Muszą być większe niż liczba zleceń w największym mieście (Szczecin ma ~800).
+const ZONE_LOCK := 100000
+const BASE_ID := 100500
+const SHOP_ID := 100501
 var cam := START_VIEW
 var zoom := 0.64
 var touches: Dictionary = {}
@@ -1605,6 +1606,12 @@ func draw_city() -> void:
 	for i in board:
 		if i != focus and i != nearby: draw_lot(i)
 	if state.active and state.job != focus: draw_lot(state.job)
+	var side_n := 2
+	for crew in state.side_crews_here():
+		var before_hits := hits.size()
+		draw_pin(project_map(lot_world(int(crew.id))),"EKIPA %d · %ds" % [side_n,ceili(maxf(0,float(crew.until)-state.market_time))],MINT,-91,false,true)
+		hits.resize(before_hits)
+		side_n += 1
 	for taken in state.rival_taken:
 		if not state.valid_job(int(taken.id)): continue
 		var before := hits.size()
@@ -1676,6 +1683,12 @@ func draw_map_hud(w: float,h: float, count: int) -> void:
 			button(Rect2(w-175,h-126,157,28),"Ekipa pracuje · %ds" % ceili(maxf(0,state.crew_until-state.market_time)),"resume",-1,MINT,true,12)
 		else:
 			button(Rect2(w-157,h-126,139,28),"Wróć do pracy","resume",-1,MINT,false,12)
+	var side_n: int = state.side_crews_here().size()
+	if side_n > 0:
+		var total: int = side_n+int(state.active)
+		var label := "W toku: %d %s" % [total,"robota" if total == 1 else ("roboty" if total < 5 else "robót")]
+		box(Rect2(w-175,h-158 if state.active else h-126,157,26),Color("#153f42f0"),9,MINT)
+		center_bold(w-96.5,(h-158 if state.active else h-126)+18,label,11,MINT)
 
 func nav_icon(p: Vector2,index: int,c: Color) -> void:
 	match index:
@@ -1729,7 +1742,8 @@ func draw_sheet(w: float,h: float,board: Array[int]) -> void:
 		if not showing_referral and (not state.away() or state.branch) and state.side_slots(state.staffed()) > 0: drawer_h += 74.0
 	elif sheet_mode == "board":
 		drawer_h = 115+mini(5,shown.size())*50
-		if shown.is_empty(): drawer_h += 58.0
+		drawer_h += mini(3,state.side_crews_here().size())*50
+		if shown.is_empty() and state.side_crews_here().is_empty(): drawer_h += 58.0
 		drawer_h += mini(2,state.rival_taken.size())*24.0
 	var top := maxf(94,h-103-drawer_h)+(1.0-ease(sheet_progress,0.29))*68.0
 	var pane := Rect2(pane_x,top,pane_w,minf(drawer_h,h-100-top))
@@ -1765,7 +1779,19 @@ func draw_sheet(w: float,h: float,board: Array[int]) -> void:
 			hits.append([r,"locate_offer",id])
 		# v0.32: pusta tura i oferty zabrane przez rywali są widoczne.
 		var y := top+81+mini(shown.size(),5)*50
-		if shown.is_empty():
+		# Kolejne ekipy (druga, trzecia) też pokazują swoje roboty w toku.
+		var sides_here: Array = state.side_crews_here()
+		for n in range(mini(3,sides_here.size())):
+			var crew: Dictionary = sides_here[n]
+			var r := Rect2(x,y+n*50,pane_w-40,44)
+			box(r,Color("#1d3d3c"),12)
+			txt(x+12,r.position.y+15,"EKIPA %d · W TOKU" % (n+2),10,MINT)
+			strong(x+12,r.position.y+33,String(crew.quote.get("name","Zlecenie")).left(25),14,TEXT)
+			var tag := "%d s" % ceili(maxf(0,float(crew.until)-state.market_time))
+			var len := font.get_string_size(tag,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
+			txt(r.end.x-len-11,r.position.y+28,tag,13,MINT)
+		y += mini(3,sides_here.size())*50
+		if shown.is_empty() and sides_here.is_empty():
 			strong(x,y+20,"Teraz brak zleceń. Nowe za %d s." % state.next_wave(),16,GOLD)
 			txt(x,y+44,"Więcej dzielnic = więcej ofert (%d wykupione)." % state.unlocked.size(),13,MUTED)
 			y += 58
