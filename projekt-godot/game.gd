@@ -1624,7 +1624,7 @@ func draw_city() -> void:
 		for z in range(state.zone_count()):
 			var lead: Array = state.district_top(z)
 			var who: String = "Ty" if int(lead[0]) < 0 else state.firm_name(int(lead[0])).get_slice(" ",0).left(10)
-			draw_pin(project_map(state.layout.ZONE_POINTS[z]),"%s · %s %d" % [state.zone_name(z).left(14),who,int(lead[1])],leader_tint(int(lead[0])),ZONE_LOCK+z,false,true)
+			draw_pin(project_map(state.layout.ZONE_POINTS[z]),"%s · %s %d" % [state.zone_name(z).left(14),who,int(lead[1])],leader_tint(int(lead[0])),ZONE_LOCK+z,not state.zone_open(z),true)
 	if state.valid_job(focus) and (focus in board or (state.active and state.job == focus)): draw_lot(focus)
 	if nearby >= 0 and nearby != focus: draw_lot(nearby)
 	for i in board:
@@ -1802,6 +1802,7 @@ func draw_sheet(w: float,h: float,board: Array[int]) -> void:
 			txt(x+14,r.position.y+19,state.zone_name(z).left(22),13,TEXT)
 			var who: String = "Ty" if int(lead[0]) < 0 else state.firm_name(int(lead[0])).left(16)
 			var tag := "%s · %d  |  Ty: %d" % [who,int(lead[1]),state.district_rep(z)]
+			if not state.zone_open(z): tag = "%s · %d  |  do wykupu" % [who,int(lead[1])]
 			var len := font.get_string_size(tag,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x
 			txt(r.end.x-len-10,r.position.y+19,tag,12,tint)
 			hits.append([r,"focus",ZONE_LOCK+z])
@@ -1944,7 +1945,13 @@ func draw_sheet(w: float,h: float,board: Array[int]) -> void:
 				txt(x+10,ry+19,"%d. %s" % [n+1,str(row.name).left(24)],13,TEXT if not bool(row.player) else MINT)
 				var rt := "%d REP" % int(row.rep)
 				txt(x+pane_w-50-font.get_string_size(rt,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x,ry+19,rt,13,tint)
-			button(Rect2(x,bottom,pane_w-40,47),"Reputacja i kampanie","rank_district",z,GOLD,false,15)
+			if state.zone_open(z):
+				button(Rect2(x,bottom,pane_w-40,47),"Reputacja i kampanie","rank_district",z,GOLD,false,15)
+			else:
+				# Niewykupiona dzielnica: ekipy tu nie pracują, dopóki jej nie wykupisz.
+				txt(x,bottom-38,state.zone_requirement(z).left(56),13,GOLD)
+				button(Rect2(x,bottom,(pane_w-52)*.5,47),"Wykup obszar","unlock_zone",z,MINT,not state.zone_eligible(z),15)
+				button(Rect2(x+(pane_w-52)*.5+12,bottom,(pane_w-52)*.5,47),"Ranking","rank_district",z,PANEL2,false,15)
 			return
 		eyebrow(x,top+37,"OBIEG ZLECEŃ  /  DZIELNICA")
 		strong(x,top+75,state.zone_name(z),23)
@@ -2821,7 +2828,7 @@ func coach_text(key: String) -> Array:
 		"region": return ["Województwo","Lista 20 miast. Możesz wybrać drugi rynek, jechać tam do pracy albo otworzyć oddział. Szary przycisk mówi, czego jeszcze brakuje."]
 		"empty": return ["Brak zleceń","To normalne: przy małej liczbie dzielnic czasem nic nie ma. Poczekaj na nową turę albo wykup kolejną dzielnicę, żeby ofert było więcej."]
 		"boss_ready": return ["Możesz zostać prezesem!","Wszystkie bazy mają automat na maksa. W zakładce Firma włączysz tryb prezesa: ekipy same biorą zlecenia, a Ty walczysz o dzielnice."]
-		"boss_view": return ["Tryb prezesa","Nie widzisz już pojedynczych zleceń. Kolor dzielnicy to firma, która w niej prowadzi, a mocniejszy kolor oznacza większą przewagę. Dotknij dzielnicy, żeby zobaczyć ranking i ruszyć z kampanią. „Dzielnice” na dole pokazują całe miasto."]
+		"boss_view": return ["Tryb prezesa","Nie widzisz już pojedynczych zleceń. Kolor dzielnicy to firma, która w niej prowadzi, a mocniejszy kolor oznacza większą przewagę. Dotknij dzielnicy: ranking, kampania, a dzielnicę z kłódką możesz wykupić. Filie i oddziały otwierasz jak dotąd w Baza → Ekspansja."]
 		"rival": return ["Rywal zabrał zlecenie","Konkurencja też walczy o klientów. Pinezka „Zabrał” pokazuje, gdzie. Przyjmuj oferty szybko i buduj reputację, a rywale będą zabierać rzadziej."]
 	if key.begins_with("lv"):
 		var n := int(key.substr(2).get_slice("_",0))
@@ -2913,7 +2920,7 @@ const HELP := [
 	["Sprzęt, auto, hurtownia","Sklep: narzędzia odblokowują nowe roboty (podłogi, płytki, dachy, budowy) i przyspieszają pracę. Garaż: dostawczak skraca dojazdy i przyspiesza ekipę. Hurtownia daje rabat na materiały, a wyższe poziomy wymagają więcej ludzi w firmie."],
 	["Poziomy firmy","W Bazie, zakładka „Firma”, awansujesz za reputację i gotówkę. 1: pracujesz sam. 2: pomocnik, auto, hurtownia. 3: reszta sprzętu, wyjazdy, kampanie, do 3 osób. 4: filia, automat zleceń, do 6 osób. 5: oddziały w województwie, budowy domów, druga i trzecia ekipa. 6: tryb prezesa."],
 	["Finanse","Zakładka „Finanse” w Bazie pokazuje przychody, koszty i wynik tygodnia. Pracownicy dostają pensje co tydzień. Gdy brakuje pieniędzy, bank daje debet spłacany w ratach. Pilnuj, żeby zlecenia dawały zysk po kosztach."],
-	["Tryb prezesa","Na poziomie 6, gdy każda baza firmy ma automat zleceń na maksymalnym poziomie, włączysz tryb prezesa (Baza → Firma). Ekipy same biorą zlecenia, a mapa pokazuje całe dzielnice w kolorze firmy, która w nich prowadzi. Twoim zadaniem jest walka o dzielnice: reputacja i kampanie przeciw rywalom. Kolejne narzędzia prezesa pojawią się w następnych wersjach."],
+	["Tryb prezesa","Na poziomie 6, gdy każda baza firmy ma automat zleceń na maksymalnym poziomie, włączysz tryb prezesa (Baza → Firma). Ekipy same biorą zlecenia, a mapa pokazuje całe dzielnice w kolorze firmy, która w nich prowadzi. Twoim zadaniem jest walka o dzielnice: reputacja i kampanie przeciw rywalom. Dzielnice z kłódką wykupisz, dotykając ich na mapie albo w Baza → Dzielnice. Nowe filie i oddziały otwierasz w Baza → Ekspansja. Kolejne narzędzia prezesa pojawią się w następnych wersjach."],
 	["Województwo i oddziały","Od poziomu 3 możesz pracować w innym mieście (Baza → Ekspansja → Województwo). Od poziomu 4 otworzysz filię, a od poziomu 5 kolejne oddziały. Ekipy w oddziałach pracują same, a automat zleceń bierze dla nich oferty. Na poziomie 6 tryb prezesa: siedziba pracuje samymi ekipami."],
 ]
 
