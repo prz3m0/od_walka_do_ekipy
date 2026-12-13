@@ -22,7 +22,7 @@ func run() -> void:
 	ck(s.level_up() and s.firm_level == 2 and s.reputation == rep-S.LV_REP_COST[2] and s.cash == cash-S.LV_CASH_COST[2],"level up spends REP and cash")
 	ck(s.hire() and not s.hire() and s.buy_van() and s.buy_wholesale(1) and not s.buy_wholesale(2),"level 2: helper, van, first contract")
 	ck(not s.expansion_eligible(),"level 2: no other city yet")
-	s.reputation = 40
+	s.reputation = 60
 	ck(s.level_up() and s.firm_level == 3 and s.buy_gear(2) and s.expansion_eligible() and s.can_upgrade_campaign(),"level 3: gear, travel, campaigns")
 	s.reputation = 5
 	ck(not s.level_up() and s.next_level_block().begins_with("Brakuje"),"blocked level shows reason")

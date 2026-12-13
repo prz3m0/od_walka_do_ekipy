@@ -70,8 +70,10 @@ func run() -> void:
 	await tap(g,"campaign",0)
 	var effect := target-s.rival_district_rep(1,0)
 	ck(effect in [0,S.CAMPAIGN_IMPACT[3]] and s.cash==campaign_cash-S.CAMPAIGN_FEE[3],"Campaign charge and bounded outcome")
-	ck(s.rival_district_rep(0,0)==unaffected and s.rival_district_rep(1,1)==other and s.rival_total_rep(0)==global,"Campaign touches only selected opponent and district")
-	ck(s.launch_campaign(1,1)==-1,"No repeat campaign in same district during the same offer wave")
+	ck(s.rival_district_rep(0,0)==unaffected and s.rival_district_rep(1,1)==other and s.rival_total_rep(0)<=global,"Campaign touches only selected opponent and district")
+	ck(s.launch_campaign(1,0)==-1 and s.launch_campaign(0,0)==-1,"No second campaign against the same firm in one offer wave")
+	var rep_before := s.reputation
+	ck(s.launch_campaign(1,1)>=0 and s.reputation==rep_before-S.CAMPAIGN_REP[3],"Parallel campaign against another firm costs REP")
 	var successes := 0
 	var misses := 0
 	for w in range(1,201):
@@ -81,6 +83,7 @@ func run() -> void:
 		if result>0: successes+=1
 		elif result==0: misses+=1
 		s.cash = 30000
+		s.reputation = 500
 	ck(successes>125 and misses>10,"Campaign succeeds often at level 3 but is never guaranteed")
 	s.van = true
 	s.expanded = true

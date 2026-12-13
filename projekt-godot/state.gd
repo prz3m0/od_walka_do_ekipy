@@ -35,6 +35,8 @@ const CAMPAIGN_FEE := [0,220,440,680,900,1150,1400]
 const CAMPAIGN_ODDS := [0,58,70,82,86,90,94]
 const CAMPAIGN_IMPACT := [0,3,7,13,18,24,30]
 const CAMPAIGN_MAX := 6
+# Kampania kosztuje też reputację firmy (płacisz nawet, gdy się nie uda).
+const CAMPAIGN_REP := [0,4,6,9,12,15,18]
 const AUTO_COST := 1500
 const AUTO_FEES := [0,AUTO_COST,2300,3600,5200,7400,9800]
 const AUTO_WAIT := [0,30,15,5,5,4,3]
@@ -744,16 +746,19 @@ func campaign_block(z: int,id: int) -> String:
 	if z < 0 or z >= zone_count() or id < 0 or id >= rival_count() or (away() and not branch): return "Nie ma tu lokalnej rywalizacji."
 	if not zone_open(z): return "Najpierw odblokuj dzielnicę."
 	if campaign_level == 0: return "Najpierw kup poziom kampanii."
-	if int(campaign_waves.get(str(z),0)) > market_cycle(): return "Kolejna kampania w następnej rundzie ofert."
+	# Kilka kampanii naraz, ale każda przeciw innej firmie: jedna na rywala na rundę ofert.
+	if int(campaign_waves.get("r%d" % id,0)) > market_cycle(): return "Kampania przeciw tej firmie już trwa. Kolejna w następnej rundzie."
 	if rival_district_rep(z,id) == 0: return "Ten rywal ma tu już 0 REP."
 	if not can_spend(price(CAMPAIGN_FEE[campaign_level])): return "Za mało gotówki na kampanię."
+	if reputation < int(CAMPAIGN_REP[campaign_level]): return "Kampania kosztuje %d REP (masz %d)." % [int(CAMPAIGN_REP[campaign_level]),reputation]
 	return ""
 
 func launch_campaign(z: int,id: int) -> int:
 	if not campaign_block(z,id).is_empty(): return -1
 	cash -= price(CAMPAIGN_FEE[campaign_level])
+	reputation -= int(CAMPAIGN_REP[campaign_level])
 	var wave := market_cycle()
-	campaign_waves[str(z)] = wave+1
+	campaign_waves["r%d" % id] = wave+1
 	var rng := wave_rng(wave,31220+z*19+id*49+campaign_level)
 	if rng.randi_range(1,100) > int(CAMPAIGN_ODDS[campaign_level]):
 		add_campaign(z,-1,id,0)
@@ -1874,7 +1879,13 @@ const VAN_LEASE := [0,80,110,150,200]
 const RENT_HOME := 120
 const RENT_BRANCH := 180
 const HISTORY_WEEKS := 8
-const LOANS := [[3000,10],[8000,12],[20000,16]]
+# Kredyt: limit rośnie z poziomem firmy. Można dobrać kolejny kredyt, póki
+# całe zadłużenie (z odsetkami) mieści się w limicie.
+const LOAN_CAP := [0,3000,8000,20000,45000,80000,140000]
+const LOAN_PARTS := [0.1,0.25,0.5]
+const LOAN_WEEKS := [8,12,16]
+const OVERDRAFT_WEEKS := 10
+const MAX_ALERTS := 6
 const LOAN_INTEREST := 0.18
 const OVERDRAFT_INTEREST := 0.30
 const TRAIN_COST := 400
@@ -1887,7 +1898,7 @@ const EVENTS := [
 	{"id":"prices","name":"Drożeją materiały","desc":"Materiały do nowych zleceń +15%.","materials":1.15},
 	{"id":"sale","name":"Promocja w hurtowni","desc":"Materiały do nowych zleceń −10%.","materials":0.90},
 	{"id":"grant","name":"Ulga dla firm","desc":"Zwrot 300 zł na konto.","cash":300},
-	{"id":"claim","name":"Reklamacja","desc":"Klient zgłosił usterkę. Poprawka kosztuje 250 zł.","cash":-250},
+	{"id":"claim","name":"Reklamacja","desc":"Klient zgłosił usterkę. Zdecyduj: poprawka albo odmowa."},
 	{"id":"rain","name":"Deszczowy tydzień","desc":"Malowanie schnie wolniej: +20% czasu.","slow":1.2,"trades":[0]},
 ]
 var week_done := -1
@@ -1895,6 +1906,8 @@ var week_stats: Dictionary = {}
 var week_history: Array = []
 var loan_left := 0
 var loan_rate := 0
+# Komunikaty do potwierdzenia przez gracza (reklamacja, debet w banku).
+var alerts: Array = []
 var event_id := "calm"
 var ratings: Array = []
 var last_rating := 0
@@ -1944,23 +1957,64 @@ func weekly_costs() -> Dictionary:
 
 func close_week() -> void:
 	var costs := weekly_costs()
-	cash -= int(costs.total)
-	loan_left = maxi(0,loan_left-int(costs.loan))
+	var fixed := int(costs.wages)+int(costs.lease)+int(costs.rent)
+	cash -= fixed
+	# Rata idzie tylko z wolnej gotówki: bank nie pożycza na spłatę samego siebie
+	# (wcześniej debet finansował ratę i dług rósł co tydzień).
+	var due := mini(loan_rate,loan_left)
+	var paid := clampi(cash-RESERVE,0,due)
+	cash -= paid
+	loan_left = maxi(0,loan_left-paid)
+	if paid < due: branch_events.append("Bank: rata %d zł przesunięta, zapłacono %d zł" % [due,paid])
 	if loan_left == 0: loan_rate = 0
-	ledger("fixed",int(costs.total))
+	costs["loan"] = paid
+	costs["total"] = fixed+paid
+	ledger("fixed",fixed+paid)
 	if cash < 0:
 		# Debet: bank automatycznie dopisuje drogi kredyt, żeby firma mogła dalej działać.
 		var need := ceili(float(-cash+RESERVE)/500.0)*500
+		var added := roundi(need*(1.0+OVERDRAFT_INTEREST))
 		cash += need
-		loan_left += roundi(need*(1.0+OVERDRAFT_INTEREST))
-		loan_rate = maxi(loan_rate,ceili(float(loan_left)/8.0))
+		loan_left += added
+		loan_rate = mini(loan_left,loan_rate+ceili(float(added)/float(OVERDRAFT_WEEKS)))
 		branch_events.append("Bank: debet %d zł, spłata w ratach" % need)
+		add_alert({"id":"bank","title":"Bank dał debet: %d zł" % need,
+			"text":"Na koniec tygodnia zabrakło pieniędzy na pensje, leasing i czynsz. Bank dopisał do kredytu %d zł (z odsetkami 30%%). Kredyt razem: %d zł, rata %d zł na tydzień. Szczegóły w Baza → Finanse." % [added,loan_left,loan_rate],
+			"ok":"Rozumiem"})
 	week_stats["end_cash"] = cash
 	week_stats["costs"] = costs
 	week_history.append(week_stats.duplicate(true))
 	while week_history.size() > HISTORY_WEEKS: week_history.pop_front()
 	var profit := cash - int(week_stats.get("start_cash",cash))
 	branch_events.append("Tydzień zamknięty: %s%d zł" % ["+" if profit >= 0 else "",profit])
+
+func add_alert(a: Dictionary) -> void:
+	alerts.append(a)
+	while alerts.size() > MAX_ALERTS: alerts.pop_front()
+
+func claim_cost() -> int: return price(250+150*(clampi(firm_level,1,LV_MAX)-1))
+func claim_rep() -> int: return 5*clampi(firm_level,1,LV_MAX)
+
+func new_claim() -> void:
+	var cost := claim_cost()
+	var lose := claim_rep()
+	add_alert({"id":"claim","title":"Reklamacja od klienta","cost":cost,"rep":lose,
+		"text":"Klient zgłosił usterkę po remoncie i chce poprawki. Poprawka kosztuje %d zł. Odmowa nic nie kosztuje, ale tracisz %d REP i dostajesz ocenę 1★ (niższe stawki)." % [cost,lose],
+		"ok":"Popraw · %d zł" % cost,"alt":"Odmów · −%d REP" % lose})
+
+# Gracz zamyka pierwszy komunikat; accept = główny przycisk.
+func resolve_alert(accept: bool) -> void:
+	if alerts.is_empty(): return
+	var a: Dictionary = alerts.pop_front()
+	if str(a.get("id","")) != "claim": return
+	if accept:
+		cash -= int(a.get("cost",0))
+		ledger("events",-int(a.get("cost",0)))
+		branch_events.append("Reklamacja poprawiona: −%d zł" % int(a.get("cost",0)))
+	else:
+		reputation = maxi(0,reputation-int(a.get("rep",0)))
+		record_rating(1)
+		branch_events.append("Odmowa reklamacji: −%d REP, ocena 1★" % int(a.get("rep",0)))
 
 func start_week(week: int) -> void:
 	var rng := wave_rng(week,7700)
@@ -1973,7 +2027,8 @@ func start_week(week: int) -> void:
 	if e.has("cash"):
 		cash += int(e.cash)
 		ledger("events",int(e.cash))
-	if e.id != "calm": branch_events.append("%s: %s" % [e.name,e.desc])
+	if e.id == "claim": new_claim()
+	elif e.id != "calm": branch_events.append("%s: %s" % [e.name,e.desc])
 	detail_cache.clear()
 
 func process_weeks() -> bool:
@@ -1990,13 +2045,26 @@ func process_weeks() -> bool:
 	start_week(now)
 	return true
 
+func loan_cap() -> int: return int(LOAN_CAP[clampi(firm_level,1,LV_MAX)])
+func loan_amount(i: int) -> int:
+	if i < 0 or i >= LOAN_PARTS.size(): return 0
+	return maxi(500,floori(loan_cap()*float(LOAN_PARTS[i])/500.0)*500)
+func loan_owed(i: int) -> int: return roundi(loan_amount(i)*(1.0+LOAN_INTEREST))
+func loan_new_rate(i: int) -> int: return ceili(float(loan_owed(i))/float(LOAN_WEEKS[i]))
+
+func loan_block(i: int) -> String:
+	if i < 0 or i >= LOAN_PARTS.size(): return "Brak takiego kredytu."
+	if loan_left+loan_owed(i) > loan_cap(): return "Limit zadłużenia na poziomie %d: %d zł." % [firm_level,loan_cap()]
+	return ""
+
 func take_loan(i: int) -> bool:
-	if i < 0 or i >= LOANS.size() or loan_left > 0 or reputation < 5*(i+1): return false
-	var amount := int(LOANS[i][0])
+	if not loan_block(i).is_empty(): return false
+	var amount := loan_amount(i)
 	cash += amount
-	loan_left = roundi(amount*(1.0+LOAN_INTEREST))
-	loan_rate = ceili(float(loan_left)/float(LOANS[i][1]))
+	loan_left += loan_owed(i)
+	loan_rate = mini(loan_left,loan_rate+loan_new_rate(i))
 	ledger("events",amount)
+	branch_events.append("Kredyt: +%d zł, oddasz %d zł" % [amount,loan_owed(i)])
 	return true
 
 func repay_loan() -> bool:
@@ -2005,6 +2073,19 @@ func repay_loan() -> bool:
 	ledger("events",-loan_left)
 	loan_left = 0
 	loan_rate = 0
+	return true
+
+# Nadpłata z wolnej gotówki (zostawia rezerwę). Rata zostaje, kredyt kończy się szybciej.
+func part_repay_amount() -> int:
+	return mini(loan_left,floori(float(maxi(0,cash-RESERVE))/500.0)*500)
+
+func repay_part() -> bool:
+	var amount := part_repay_amount()
+	if amount <= 0 or amount >= loan_left: return false
+	cash -= amount
+	ledger("events",-amount)
+	loan_left -= amount
+	loan_rate = mini(loan_rate,loan_left)
 	return true
 
 func new_worker(seed_value: int) -> Dictionary:
@@ -2076,7 +2157,7 @@ func record_rating(stars: int) -> void:
 
 func economy_record() -> Dictionary:
 	return {"week_done":week_done,"week_stats":week_stats.duplicate(true),"week_history":week_history.duplicate(true),
-		"loan_left":loan_left,"loan_rate":loan_rate,"event_id":event_id,"ratings":ratings.duplicate(),"last_rating":last_rating}
+		"loan_left":loan_left,"loan_rate":loan_rate,"alerts":alerts.duplicate(true),"event_id":event_id,"ratings":ratings.duplicate(),"last_rating":last_rating}
 
 func restore_economy(e: Variant) -> void:
 	if not e is Dictionary: e = {}
@@ -2088,6 +2169,9 @@ func restore_economy(e: Variant) -> void:
 		if w is Dictionary: week_history.append(w.duplicate(true))
 	loan_left = maxi(0,int(e.get("loan_left",0)))
 	loan_rate = maxi(0,int(e.get("loan_rate",0)))
+	alerts.clear()
+	for a in e.get("alerts",[]):
+		if a is Dictionary and a.has("title"): alerts.append(a.duplicate(true))
 	event_id = str(e.get("event_id","calm"))
 	ratings.clear()
 	for r in e.get("ratings",[]): ratings.append(clampi(int(r),1,5))
@@ -2390,7 +2474,7 @@ func auto_block() -> String:
 # i odblokowuje kolejne możliwości rozwoju.
 const LV_MAX := 6
 const LV_NAMES := ["","Jednoosobowa działalność","Mała ekipa","Firma remontowa","Firma z filią","Sieć oddziałów","Holding budowlany"]
-const LV_REP_COST := [0,0,12,35,70,130,220]
+const LV_REP_COST := [0,0,15,50,120,250,400]
 const LV_CASH_COST := [0,0,800,2500,6000,12000,25000]
 const LV_STAFF := [0,0,1,3,6,12,12]
 const LV_HIRE := 2

@@ -313,6 +313,12 @@ func _notification(what: int) -> void:
 		paused_at = 0.0
 		if state.tick_branches(false): save_game()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
+		if coach_key == "alert":
+			# Komunikat informacyjny zamyka „wstecz”; decyzji (reklamacja) nie.
+			if not state.alerts.is_empty() and not state.alerts[0].has("alt"):
+				state.resolve_alert(true)
+				coach_key = ""
+			return
 		if not coach_key.is_empty():
 			coach_seen[coach_key] = true
 			coach_key = ""
@@ -451,6 +457,7 @@ func offer_sheet_is_current(id: int) -> bool:
 
 func dispatch(action: String, id := -1) -> void:
 	if action != "wholesale": pending_wholesale = -1
+	if action != "take_loan": pending_loan = -1
 	match action:
 		"start":
 			if sheet_mode == "detail" and not offer_sheet_is_current(id):
@@ -484,14 +491,26 @@ func dispatch(action: String, id := -1) -> void:
 				save_game()
 				say("%s: poziom %d. Pracuje szybciej i lepiej." % [String(state.workers[id].name),int(state.workers[id].level)])
 		"take_loan":
+			# Kredyt to poważna decyzja: pierwszy dotyk pokazuje warunki, drugi bierze.
+			if pending_loan != id:
+				pending_loan = id
+				say("Dotknij jeszcze raz, by wziąć %d zł." % state.loan_amount(id))
+				return
+			pending_loan = -1
+			var amount: int = state.loan_amount(id)
 			if state.take_loan(id):
 				save_game()
-				coin_burst(State.LOANS[id][0])
-				say("Bank wypłacił %d zł." % State.LOANS[id][0])
+				coin_burst(amount)
+				say("Bank wypłacił %d zł." % amount)
 		"repay_loan":
 			if state.repay_loan():
 				save_game()
 				say("Kredyt spłacony.")
+		"repay_part":
+			var part: int = state.part_repay_amount()
+			if state.repay_part():
+				save_game()
+				say("Nadpłacono %d zł kredytu." % part)
 		"crew_pro":
 			if state.upgrade_crew():
 				save_game()
@@ -1125,7 +1144,7 @@ func draw_campaign(z: int,rows: Array) -> void:
 		txt(39,624,"Kampania może osłabić rywala tylko tutaj.",14,MUTED)
 		return
 	var fee: int = state.price(State.CAMPAIGN_FEE[level])
-	txt(39,590,"%d zł · %d%% szans · do −%d REP rywala" % [fee,State.CAMPAIGN_ODDS[level],State.CAMPAIGN_IMPACT[level]],14,MUTED)
+	txt(39,590,"%d zł + %d REP · %d%% szans · do −%d REP rywala" % [fee,State.CAMPAIGN_REP[level],State.CAMPAIGN_ODDS[level],State.CAMPAIGN_IMPACT[level]],14,MUTED)
 	var y := 600.0
 	var many := rows.size() > 3
 	var n := 0
@@ -1140,7 +1159,7 @@ func draw_campaign(z: int,rows: Array) -> void:
 			y += 39.0
 		n += 1
 	var status: String = state.campaign_block(z,0)
-	if status.is_empty() or status.ends_with("0 REP."): status = "Opłata także przy nieudanej kampanii."
+	if status.is_empty() or status.ends_with("0 REP.") or status.begins_with("Kampania przeciw"): status = "Naraz kilka kampanii, każda przeciw innej firmie. Koszt także przy porażce."
 	txt(39,704,status,12,MUTED)
 
 
@@ -2349,7 +2368,7 @@ func draw_finance() -> void:
 	txt(41,338,String(e.desc),13,MUTED)
 	txt(41,364,"Koszty stałe: pensje %d · leasing %d · czynsz %d · kredyt %d = %d zł" % [costs.wages,costs.lease,costs.rent,costs.loan,costs.total],11,MUTED)
 	# Wykres zysku z ostatnich tygodni (zielone = zysk, czerwone = strata).
-	box(Rect2(24,388,432,170),PANEL,16)
+	box(Rect2(24,388,432,144),PANEL,16)
 	eyebrow(41,412,"ZYSK TYGODNIOWO")
 	var weeks: Array = state.week_history.duplicate()
 	var live: Dictionary = state.week_stats.duplicate()
@@ -2359,30 +2378,39 @@ func draw_finance() -> void:
 	for w in weeks: values.append(int(w.get("end_cash",0))-int(w.get("start_cash",0)))
 	var top := 1.0
 	for v in values: top = maxf(top,absf(float(v)))
-	var base_y := 486.0
+	var base_y := 466.0
 	draw_line(Vector2(41,base_y),Vector2(439,base_y),Color(1,1,1,.18),1)
 	var bar_w := 398.0/maxf(1.0,values.size())
 	for i in range(values.size()):
 		var v: int = values[i]
-		var h := 58.0*absf(float(v))/top
+		var h := 34.0*absf(float(v))/top
 		var x := 41.0+i*bar_w+4.0
 		var r := Rect2(x,base_y-h if v >= 0 else base_y,bar_w-8.0,maxf(2.0,h))
 		box(r,(MINT if v >= 0 else Color("#f87171")).darkened(0.0 if i == values.size()-1 else 0.25),4)
-		center(x+(bar_w-8.0)/2.0,552,("teraz" if i == values.size()-1 else "t%d" % (int(weeks[i].get("week",0))+1)),10,MUTED)
+		center(x+(bar_w-8.0)/2.0,525,("teraz" if i == values.size()-1 else "t%d" % (int(weeks[i].get("week",0))+1)),10,MUTED)
 		center(x+(bar_w-8.0)/2.0,(base_y-h-4 if v >= 0 else base_y+h+12),"%+d" % v,10,TEXT)
-	box(Rect2(24,566,432,146),PANEL,16)
+	box(Rect2(24,540,432,172),PANEL,16)
 	var stars: float = state.average_rating()
-	eyebrow(41,590,"OPINIE KLIENTÓW  /  STAWKI %+d%%" % roundi((state.rating_pay()-1.0)*100.0))
-	draw_stars(41,612,stars,15)
-	txt(140,617,"%.1f · %d ocen" % [stars,state.ratings.size()],13,MUTED)
-	if state.loan_left > 0:
-		txt(41,648,"Kredyt: zostało %d zł, rata %d zł na tydzień." % [state.loan_left,state.loan_rate],13,GOLD)
-		button(Rect2(41,660,398,40),"Spłać całość · %d zł" % state.loan_left,"repay_loan",-1,GOLD,state.cash < state.loan_left,13)
+	eyebrow(41,562,"OPINIE  /  STAWKI %+d%%  /  KREDYT" % roundi((state.rating_pay()-1.0)*100.0))
+	draw_stars(41,582,stars,15)
+	txt(140,587,"%.1f · %d ocen" % [stars,state.ratings.size()],13,MUTED)
+	if pending_loan >= 0:
+		txt(41,610,"Bierzesz %d zł: oddasz %d zł, rata +%d zł/tydz." % [state.loan_amount(pending_loan),state.loan_owed(pending_loan),state.loan_new_rate(pending_loan)],12,GOLD)
+	elif state.loan_left > 0:
+		txt(41,610,"Kredyt: zostało %d zł, rata %d zł/tydz. Limit %d zł." % [state.loan_left,state.loan_rate,state.loan_cap()],12,GOLD)
 	else:
-		txt(41,646,"Kredyt w banku: koszt 18%, spłata w tygodniowych ratach.",12,MUTED)
-		for i in range(State.LOANS.size()):
-			var amount: int = State.LOANS[i][0]
-			button(Rect2(41+i*134,658,126,42),"%d zł" % amount,"take_loan",i,PANEL2,state.reputation < 5*(i+1),13)
+		txt(41,610,"Kredyt: koszt 18%%, raty co tydzień. Limit %d zł." % state.loan_cap(),12,MUTED)
+	for i in range(State.LOAN_PARTS.size()):
+		var amount: int = state.loan_amount(i)
+		var label := ("Tak · %d zł" % amount) if pending_loan == i else ("Weź %d zł" % amount)
+		button(Rect2(41+i*134,620,126,36),label,"take_loan",i,GOLD if pending_loan == i else PANEL2,not state.loan_block(i).is_empty(),12)
+	if state.loan_left > 0:
+		var part: int = state.part_repay_amount()
+		var part_ok: bool = part > 0 and part < state.loan_left
+		button(Rect2(41,664,195,38),("Nadpłać %d zł" % part) if part_ok else "Nadpłać (brak gotówki)","repay_part",-1,PANEL2,not part_ok,12)
+		button(Rect2(244,664,195,38),"Spłać całość · %d zł" % state.loan_left,"repay_loan",-1,GOLD,state.cash < state.loan_left,12)
+	else:
+		txt(41,688,"Gdy zabraknie gotówki na koszty, bank sam da debet (30%).",11,MUTED)
 
 func draw_stars(x: float, y: float, value: float, size: float) -> void:
 	for i in range(5):
@@ -2483,6 +2511,7 @@ func draw_garage() -> void:
 		button(Rect2(43,448,394,48),"Najwyższy poziom","",-1,PANEL2,true,16)
 
 var pending_wholesale := -1
+var pending_loan := -1
 
 func switch_warning() -> String:
 	var old: Dictionary = state.supplier_list()[state.supplier]
@@ -2812,9 +2841,14 @@ func coach_next() -> String:
 
 func coach_update() -> void:
 	if not coach_on or qa: return
+	if coach_key.is_empty() and has_career and not state.alerts.is_empty() and screen not in ["profile","company_input","reset"]:
+		coach_key = "alert"
 	if coach_key.is_empty(): coach_key = coach_next()
 
 func coach_text(key: String) -> Array:
+	if key == "alert":
+		if state.alerts.is_empty(): return ["",""]
+		return [str(state.alerts[0].get("title","")),str(state.alerts[0].get("text",""))]
 	match key:
 		"map": return ["Witaj w firmie!","To mapa Twojego miasta. Pinezki z kwotą to zlecenia od klientów. Dotknij „Oferty” na dole, żeby zobaczyć listę."]
 		"board": return ["Rynek zleceń","Tu są wszystkie oferty. Dotknij zlecenia: zobaczysz przychód, koszt materiałów i zarobek. Oferty znikają po chwili, a nowe przychodzą co turę (ok. 1 min)."]
@@ -2824,7 +2858,7 @@ func coach_text(key: String) -> Array:
 		"after_first": return ["Reputacja i dzielnice","Każde zlecenie daje reputację (REP). Szare dzielnice wykupisz w Bazie albo dotykając nazwy na mapie. Każda dzielnica to więcej ofert. Pełny opis gry znajdziesz w Opcje → Pomoc."]
 		"helper": return ["Twoja ekipa","„Zleć”: ekipa robi zadanie sama, a Ty możesz robić inne. „Pomóż”: robicie razem, szybciej. Każda osoba w ekipie przyspiesza pracę."]
 		"base": return ["Baza firmy","Zakładki: Firma (awans i poziomy), Ekipa (ludzie i szkolenia), Garaż (auto), Hurtownia (tańsze materiały), Ekspansja (inne miasta), Dzielnice i Finanse."]
-		"rank": return ["Ranking i rywale","Tu widać reputację Twojej firmy i rywali w każdej dzielnicy. Silniejszy rywal częściej zabiera zlecenia. Kampania obniża jego reputację."]
+		"rank": return ["Ranking i rywale","Tu widać reputację Twojej firmy i rywali w każdej dzielnicy. Silniejszy rywal częściej zabiera zlecenia. Kampania obniża jego reputację, ale kosztuje gotówkę i Twoje REP. Możesz prowadzić kilka kampanii naraz, każdą przeciw innej firmie."]
 		"region": return ["Województwo","Lista 20 miast. Możesz wybrać drugi rynek, jechać tam do pracy albo otworzyć oddział. Szary przycisk mówi, czego jeszcze brakuje."]
 		"empty": return ["Brak zleceń","To normalne: przy małej liczbie dzielnic czasem nic nie ma. Poczekaj na nową turę albo wykup kolejną dzielnicę, żeby ofert było więcej."]
 		"boss_ready": return ["Możesz zostać prezesem!","Wszystkie bazy mają automat na maksa. W zakładce Firma włączysz tryb prezesa: ekipy same biorą zlecenia, a Ty walczysz o dzielnice."]
@@ -2882,10 +2916,21 @@ func draw_coach() -> void:
 		y = maxf(96.0 if screen == "city" else 140.0,target.position.y-ch-18.0)
 	var card := Rect2(x,y,cw,ch)
 	box(card,Color("#14273af8"),18,GOLD,2)
-	eyebrow(x+20,y+28,"SAMOUCZEK" if coach_key in START_COACH else "PODPOWIEDŹ")
-	strong(x+20,y+56,str(texts[0]),20)
+	var alert: Dictionary = state.alerts[0] if coach_key == "alert" and not state.alerts.is_empty() else {}
+	eyebrow(x+20,y+28,("WYMAGA DECYZJI" if alert.has("alt") else "WAŻNE") if not alert.is_empty() else ("SAMOUCZEK" if coach_key in START_COACH else "PODPOWIEDŹ"))
+	strong(x+20,y+56,str(texts[0]),20,Color("#f87171") if str(alert.get("id","")) == "claim" else TEXT)
 	for i in range(lines.size()): txt(x+20,y+82+i*21,lines[i],15,TEXT)
 	var by := y+ch-52
+	if not alert.is_empty():
+		var main := Rect2(x+cw-210,by,190,40)
+		button(main,str(alert.get("ok","Rozumiem")),"coach_ok",-1,GOLD,false,14)
+		coach_hits.append([main,"alert_ok"])
+		if alert.has("alt"):
+			var alt := Rect2(x+20,by,cw-250,40)
+			button(alt,str(alert.alt),"coach_skip",-1,PANEL2,false,13)
+			coach_hits.append([alt,"alert_alt"])
+		hits.clear()
+		return
 	var ok := Rect2(x+cw-150,by,130,40)
 	button(ok,"Rozumiem","coach_ok",-1,GOLD,false,15)
 	coach_hits.append([ok,"ok"])
@@ -2900,6 +2945,12 @@ func coach_tap(p: Vector2) -> void:
 	for h in coach_hits:
 		if h[0].has_point(p):
 			play(sfx_click)
+			if h[1] in ["alert_ok","alert_alt"]:
+				state.resolve_alert(h[1] == "alert_ok")
+				coach_key = ""
+				save_game()
+				queue_redraw()
+				return
 			if h[1] == "skip":
 				coach_skip = true
 				for k in START_COACH: coach_seen[k] = true
@@ -2916,10 +2967,10 @@ const HELP := [
 	["Praca na budowie","Dotknij zadania, żeby pójść i pracować. Zadania w jednym pokoju idą po kolei, w różnych pokojach można równolegle. Gdy wszystko ma 100%, oddaj zlecenie klientowi i odbierz zapłatę. Lepsze narzędzia ze sklepu przyspieszają pracę."],
 	["Ekipa i pracownicy","Od poziomu 2 zatrudnisz pomocnika w Bazie (Ekipa). „Zleć”: ekipa robi zadanie sama. „Pomóż”: robicie razem, szybciej. Każda kolejna osoba przyspiesza ekipę o 35%. Zestaw do malowania pozwala ekipie malować samodzielnie. Szkolenia podnoszą tempo i jakość. Ekipę możesz też wysłać na całe zlecenie bez Ciebie."],
 	["Reputacja i dzielnice","Każde zlecenie daje reputację (REP) w firmie i w dzielnicy. Wysoka reputacja w dzielnicy daje polecenia i lepsze oferty. Szare dzielnice wykupisz w Bazie (Dzielnice) albo dotykając nazwy na mapie. Niektóre wymagają sprzętu albo wyszkolonej ekipy."],
-	["Rywale i kampanie","Każde miasto ma firmy rywali. Rywal może zabrać ofertę z tablicy, częściej tam, gdzie ma więcej reputacji niż Ty. Widać to w komunikacie i na mapie („Zabrał”). W Rankingu sprawdzisz siłę rywali. Od poziomu 3 możesz prowadzić kampanie, które obniżają ich reputację. Groźny rywal goni Cię tam, gdzie jesteś najsilniejszy."],
+	["Rywale i kampanie","Każde miasto ma firmy rywali. Rywal może zabrać ofertę z tablicy, częściej tam, gdzie ma więcej reputacji niż Ty. Widać to w komunikacie i na mapie („Zabrał”). W Rankingu sprawdzisz siłę rywali. Od poziomu 3 możesz prowadzić kampanie, które obniżają ich reputację. Kampania kosztuje gotówkę i REP Twojej firmy (także gdy się nie uda). Naraz możesz prowadzić kilka kampanii, ale każdą przeciw innej firmie. Groźny rywal goni Cię tam, gdzie jesteś najsilniejszy."],
 	["Sprzęt, auto, hurtownia","Sklep: narzędzia odblokowują nowe roboty (podłogi, płytki, dachy, budowy) i przyspieszają pracę. Garaż: dostawczak skraca dojazdy i przyspiesza ekipę. Hurtownia daje rabat na materiały, a wyższe poziomy wymagają więcej ludzi w firmie."],
-	["Poziomy firmy","W Bazie, zakładka „Firma”, awansujesz za reputację i gotówkę. 1: pracujesz sam. 2: pomocnik, auto, hurtownia. 3: reszta sprzętu, wyjazdy, kampanie, do 3 osób. 4: filia, automat zleceń, do 6 osób. 5: oddziały w województwie, budowy domów, druga i trzecia ekipa. 6: tryb prezesa."],
-	["Finanse","Zakładka „Finanse” w Bazie pokazuje przychody, koszty i wynik tygodnia. Pracownicy dostają pensje co tydzień. Gdy brakuje pieniędzy, bank daje debet spłacany w ratach. Pilnuj, żeby zlecenia dawały zysk po kosztach."],
+	["Poziomy firmy","W Bazie, zakładka „Firma”, awansujesz za reputację i gotówkę: awans zużywa REP. 1: pracujesz sam. 2: pomocnik, auto, hurtownia. 3: reszta sprzętu, wyjazdy, kampanie, do 3 osób. 4: filia, automat zleceń, do 6 osób. 5: oddziały w województwie, budowy domów, druga i trzecia ekipa. 6: tryb prezesa."],
+	["Finanse","Zakładka „Finanse” w Bazie pokazuje przychody, koszty i wynik tygodnia. Pracownicy dostają pensje co tydzień. Kredyt weźmiesz sam (limit rośnie z poziomem firmy, koszt 18%), a nadpłacisz go z wolnej gotówki. Gdy na koniec tygodnia brakuje pieniędzy, bank sam daje drogi debet (30%) i pokazuje komunikat. Rata idzie tylko z wolnej gotówki: jak jej brak, rata przesuwa się na później. Reklamacja klienta wymaga decyzji: poprawka za gotówkę albo odmowa za REP i ocenę 1★. Pilnuj, żeby zlecenia dawały zysk po kosztach."],
 	["Tryb prezesa","Na poziomie 6, gdy każda baza firmy ma automat zleceń na maksymalnym poziomie, włączysz tryb prezesa (Baza → Firma). Ekipy same biorą zlecenia, a mapa pokazuje całe dzielnice w kolorze firmy, która w nich prowadzi. Twoim zadaniem jest walka o dzielnice: reputacja i kampanie przeciw rywalom. Dzielnice z kłódką wykupisz, dotykając ich na mapie albo w Baza → Dzielnice. Nowe filie i oddziały otwierasz w Baza → Ekspansja. Kolejne narzędzia prezesa pojawią się w następnych wersjach."],
 	["Województwo i oddziały","Od poziomu 3 możesz pracować w innym mieście (Baza → Ekspansja → Województwo). Od poziomu 4 otworzysz filię, a od poziomu 5 kolejne oddziały. Ekipy w oddziałach pracują same, a automat zleceń bierze dla nich oferty. Na poziomie 6 tryb prezesa: siedziba pracuje samymi ekipami."],
 ]
