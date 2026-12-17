@@ -1057,7 +1057,7 @@ func draw_notices() -> void:
 		return
 	var lines := main
 	if not side.is_empty(): lines = side if lines.is_empty() else lines + "  ·  " + side
-	notice_box(Rect2(80,18,376,60),lines,Color("#1b3346f8"),MINT)
+	notice_box(Rect2(80,18,376,60),lines,Color("#1b3346"),MINT)
 
 func notice_box(r: Rect2, words: String, fill: Color, edge: Color) -> void:
 	box(r,fill,12,edge)
@@ -2212,8 +2212,9 @@ func draw_pin(a: Vector2, badge: String, tint: Color, id: int, locked := false, 
 	hits.append([r.grow(4),"focus",id])
 
 func draw_base() -> void:
-	eyebrow(24,156,"FIRMA  /  " + Cities.name_for(state.city_id).to_upper())
-	strong(24,193,"Baza firmy",30)
+	# Zakładki w dwóch rzędach z pełnymi nazwami (wcześniej 7 małych przycisków
+	# ze skrótami), więc tytuł ekranu jest tylko w nagłówku.
+	eyebrow(24,152,"BAZA FIRMY  /  " + Cities.name_for(state.city_id).to_upper())
 	if state.expanded:
 		var other: int = state.other_city()
 		var bases: Array = state.other_bases()
@@ -2223,12 +2224,15 @@ func draw_base() -> void:
 				if c > state.city_id:
 					other = c
 					break
-		button(Rect2(272,156,184,45),"Przełącz: " + Cities.name_for(other),"base_visit",other,MINT,not state.can_visit(other),14)
-	var order := [6,0,1,2,3,4,5]
-	var labels := ["Ekipa","Garaż","Hurtow.","Ekspans.","Dzielnice","Finanse","Firma"]
-	for i in range(order.size()):
-		var t: int = order[i]
-		button(Rect2(24+62.0*i,211,58,42),labels[t],"base_tab",t,MINT if t == base_tab else PANEL2,false,10)
+		button(Rect2(292,134,164,28),"Przełącz: " + Cities.name_for(other),"base_visit",other,MINT,not state.can_visit(other),12)
+	var rows := [[6,0,1,2],[3,4,5]]
+	var labels := ["Ekipa","Garaż","Hurtownia","Ekspansja","Dzielnice","Finanse","Firma"]
+	for r in range(rows.size()):
+		var row: Array = rows[r]
+		var w := (432.0-8.0*(row.size()-1))/row.size()
+		for i in range(row.size()):
+			var t: int = row[i]
+			button(Rect2(24+(w+8.0)*i,168+46.0*r,w,40),labels[t],"base_tab",t,MINT if t == base_tab else PANEL2,false,14)
 	match base_tab:
 		6: draw_firm()
 		0: draw_base_crew()
@@ -2593,7 +2597,9 @@ func draw_expansion() -> void:
 		txt(43,364,"Firma poz. %d, dostawczak, %d zleceń, %d zł. Dojazd %d zł." % [State.LV_EXPANSION,State.EXPANSION_JOBS,state.price(State.EXPANSION_COST),state.remote_travel()],13,MUTED)
 		var why_exp: String = state.expansion_block()
 		if not why_exp.is_empty(): txt(43,400,why_exp,13,GOLD)
-		button(Rect2(43,417,394,45),"Wybierz miasto  ·  %d do wyboru" % state.expansion_options().size(),"region",-1,GOLD,false,15)
+		# Bez spełnionych warunków przycisk tylko pokazuje miasta, więc nie świeci na złoto.
+		var exp_label := "Wybierz miasto" if why_exp.is_empty() else "Zobacz miasta"
+		button(Rect2(43,417,394,45),"%s  ·  %d do wyboru" % [exp_label,state.expansion_options().size()],"region",-1,GOLD if why_exp.is_empty() else PANEL2,false,15)
 	else:
 		txt(43,368,"Wspólny budżet. Każda baza ma własne zasoby." if state.branch else "Przed otwarciem filii: wspólna ekipa i sprzęt.",15,MUTED)
 		txt(43,396,"Dokończ pracę albo oddaj ją wyposażonej ekipie." if state.active and state.crew_until < 0 else "Przełącz bazę, nie zmieniając firmy.",15,MUTED)
@@ -2884,7 +2890,7 @@ func coach_target(key: String) -> Rect2:
 			return Rect2(24,600,432,stride*n)
 		"invoice": return Rect2(24,669,432,65)
 		"after_first": return Rect2(24,h-85,segment,62)
-		"base": return Rect2(24,211,432,42)
+		"base": return Rect2(24,168,432,86)
 		"rival": return Rect2(18,96,92,42)
 	return Rect2()
 

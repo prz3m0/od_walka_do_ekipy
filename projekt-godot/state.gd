@@ -438,7 +438,10 @@ func restore_zones(value: Variant) -> void:
 func restore_board(value: Variant, wave: int) -> void:
 	market.clear()
 	market_wave = -1
-	if wave != market_cycle() or not value is Array or value.size() > 3: return
+	# Limit tylko na wypadek uszkodzonego zapisu: tablica może mieć 2 + liczba
+	# dzielnic ofert (rzadszy rynek) albo 3 + dodatkowe oferty miasta (Szczecin).
+	var cap := 3 + zone_count() + int(Cities.PLAYABLE[city_id].get("extra_offers",0))
+	if wave != market_cycle() or not value is Array or value.size() > cap: return
 	market_wave = wave
 	for row in value:
 		if row is Array and row.size() == 2 and valid_job(int(row[0])):
@@ -617,11 +620,18 @@ func branch_crew_seconds(id: int) -> int:
 func tick_branches(allow_auto := true, allow_here_auto := true) -> bool:
 	var changed := process_weeks()
 	if settle_crew(): changed = true
+	# Druga ekipa może ruszyć z siedziby jeszcze przed otwarciem filii,
+	# więc rozliczamy ją także wtedy (wcześniej nigdy nie kończyła roboty).
+	if settle_side_crews(): changed = true
 	if not branch: return changed
 	if allow_auto and allow_here_auto and try_auto(): changed = true
 	if allow_auto and boss_here() and try_auto(): changed = true
 	if allow_auto and (allow_here_auto or boss_here()) and try_side_auto(): changed = true
 	var here := city_id
+	# Przełączenie w tle czyści to, co gracz właśnie widzi w swoim mieście
+	# (komunikaty "rywal zabrał", świeże polecenie), więc to zachowujemy.
+	var keep_taken: Array = rival_taken.duplicate(true)
+	var keep_new_referral := last_new_referral
 	for other in other_bases():
 		var stored: Dictionary = city_records.get(str(other),{})
 		var work: Dictionary = stored.get("work",{})
@@ -637,6 +647,8 @@ func tick_branches(allow_auto := true, allow_here_auto := true) -> bool:
 				if allow_auto and try_auto(): changed = true
 				if allow_auto and try_side_auto(): changed = true
 				switch_city(here)
+				rival_taken = keep_taken.duplicate(true)
+				last_new_referral = keep_new_referral
 	if settle_side_crews(): changed = true
 	return changed
 
@@ -1970,17 +1982,7 @@ func close_week() -> void:
 	costs["loan"] = paid
 	costs["total"] = fixed+paid
 	ledger("fixed",fixed+paid)
-	if cash < 0:
-		# Debet: bank automatycznie dopisuje drogi kredyt, żeby firma mogła dalej działać.
-		var need := ceili(float(-cash+RESERVE)/500.0)*500
-		var added := roundi(need*(1.0+OVERDRAFT_INTEREST))
-		cash += need
-		loan_left += added
-		loan_rate = mini(loan_left,loan_rate+ceili(float(added)/float(OVERDRAFT_WEEKS)))
-		branch_events.append("Bank: debet %d zł, spłata w ratach" % need)
-		add_alert({"id":"bank","title":"Bank dał debet: %d zł" % need,
-			"text":"Na koniec tygodnia zabrakło pieniędzy na pensje, leasing i czynsz. Bank dopisał do kredytu %d zł (z odsetkami 30%%). Kredyt razem: %d zł, rata %d zł na tydzień. Szczegóły w Baza → Finanse." % [added,loan_left,loan_rate],
-			"ok":"Rozumiem"})
+	cover_overdraft("Na koniec tygodnia zabrakło pieniędzy na pensje, leasing i czynsz.")
 	week_stats["end_cash"] = cash
 	week_stats["costs"] = costs
 	week_history.append(week_stats.duplicate(true))
@@ -2002,6 +2004,19 @@ func new_claim() -> void:
 		"text":"Klient zgłosił usterkę po remoncie i chce poprawki. Poprawka kosztuje %d zł. Odmowa nic nie kosztuje, ale tracisz %d REP i dostajesz ocenę 1★ (niższe stawki)." % [cost,lose],
 		"ok":"Popraw · %d zł" % cost,"alt":"Odmów · −%d REP" % lose})
 
+# Debet: bank automatycznie dopisuje drogi kredyt, żeby firma mogła dalej działać.
+func cover_overdraft(why: String) -> void:
+	if cash >= 0: return
+	var need := ceili(float(-cash+RESERVE)/500.0)*500
+	var added := roundi(need*(1.0+OVERDRAFT_INTEREST))
+	cash += need
+	loan_left += added
+	loan_rate = mini(loan_left,loan_rate+ceili(float(added)/float(OVERDRAFT_WEEKS)))
+	branch_events.append("Bank: debet %d zł, spłata w ratach" % need)
+	add_alert({"id":"bank","title":"Bank dał debet: %d zł" % need,
+		"text":"%s Bank dopisał do kredytu %d zł (z odsetkami 30%%). Kredyt razem: %d zł, rata %d zł na tydzień. Szczegóły w Baza → Finanse." % [why,added,loan_left,loan_rate],
+		"ok":"Rozumiem"})
+
 # Gracz zamyka pierwszy komunikat; accept = główny przycisk.
 func resolve_alert(accept: bool) -> void:
 	if alerts.is_empty(): return
@@ -2011,6 +2026,9 @@ func resolve_alert(accept: bool) -> void:
 		cash -= int(a.get("cost",0))
 		ledger("events",-int(a.get("cost",0)))
 		branch_events.append("Reklamacja poprawiona: −%d zł" % int(a.get("cost",0)))
+		# Bez gotówki poprawka idzie na debet (wcześniej kasa schodziła pod zero,
+		# a wczytanie gry kasowało ten dług).
+		cover_overdraft("Zabrakło pieniędzy na poprawkę reklamacji.")
 	else:
 		reputation = maxi(0,reputation-int(a.get("rep",0)))
 		record_rating(1)
@@ -2137,12 +2155,13 @@ func average_rating() -> float:
 func rating_pay() -> float:
 	return clampf(1.0+(average_rating()-3.5)*0.07,0.9,1.1)
 
-func rate_job(quote: Dictionary, crew_helped: bool) -> int:
+func rate_job(quote: Dictionary, crew_helped: bool, side_id := -1) -> int:
 	var rng := wave_rng(jobs_done+market_wave*7,9100)
 	var tools := 0.0
 	var count := 0
 	for i in range(quote.get("tasks",[]).size()):
-		var t := task_tool(i)
+		# Druga ekipa: narzędzia z jej własnego zlecenia, nie z bieżącej roboty.
+		var t := job_task_tool(side_id,quote.tasks[i],i) if side_id >= 0 else task_tool(i)
 		if t >= 0:
 			tools += tool_level(t)
 			count += 1
@@ -2374,7 +2393,7 @@ func settle_side_crews() -> bool:
 		cash += reward
 		ledger("income",reward)
 		ledger("jobs",1)
-		var stars := rate_job(quote,true)
+		var stars := rate_job(quote,true,int(crew.id))
 		record_rating(stars)
 		var gain := int(quote.rep)
 		reputation += gain + (1 if stars == 5 else 0)
